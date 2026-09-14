@@ -1,4 +1,4 @@
-# UADEnet - Modulo Sistema de Comedor
+# Modulo-comedor-TP-desarrollo-de-apps-2
 
 Modulo del comedor universitario para el TPO de Desarrollo de Aplicaciones II.
 
