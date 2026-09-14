@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int                 @id @default(autoincrement())
+  name         String
+  email        String              @unique
+  passwordHash String              @default("")
+  role         String
+  balance      Int
+  createdAt    DateTime            @default(now())
+  reservations Reservation[]
+  attendances  Attendance[]         @relation("AttendanceValidator")
+  purchases    Purchase[]
+  transactions WalletTransaction[]
+}
+
+model Campus {
+  id        Int          @id @default(autoincrement())
+  name      String
+  address   String
+  active    Boolean      @default(true)
+  menus     Menu[]
+  slots     DiningSlot[]
+  purchases Purchase[]
+}
+
+model DiningSlot {
+  id           Int           @id @default(autoincrement())
+  campusId     Int
+  date         DateTime
+  startTime    String
+  endTime      String
+  capacity     Int
+  active       Boolean       @default(true)
+  campus       Campus        @relation(fields: [campusId], references: [id])
+  reservations Reservation[]
+
+  @@index([campusId, date])
+}
+
+model Menu {
+  id       Int        @id @default(autoincrement())
+  campusId Int
+  date     DateTime
+  title    String
+  active   Boolean    @default(true)
+  campus   Campus     @relation(fields: [campusId], references: [id])
+  items    MenuItem[]
+
+  @@index([campusId, date])
+}
+
+model MenuItem {
+  id            Int            @id @default(autoincrement())
+  menuId        Int
+  name          String
+  description   String
+  category      String
+  price         Int
+  imageUrl      String         @default("")
+  available     Boolean        @default(true)
+  menu          Menu           @relation(fields: [menuId], references: [id])
+  purchaseItems PurchaseItem[]
+}
+
+model Reservation {
+  id              Int               @id @default(autoincrement())
+  userId          Int
+  slotId          Int
+  status          String     @default("RESERVED")
+  reservationCost Int
+  createdAt       DateTime          @default(now())
+  refundedAt      DateTime?
+  user            User              @relation(fields: [userId], references: [id])
+  slot            DiningSlot        @relation(fields: [slotId], references: [id])
+  attendance      Attendance?
+
+  @@index([userId])
+  @@index([slotId])
+}
+
+model Attendance {
+  id                Int         @id @default(autoincrement())
+  reservationId     Int         @unique
+  checkedInAt       DateTime    @default(now())
+  validatedByUserId Int
+  reservation       Reservation @relation(fields: [reservationId], references: [id])
+  validatedBy       User        @relation("AttendanceValidator", fields: [validatedByUserId], references: [id])
+}
+
+model Purchase {
+  id        Int            @id @default(autoincrement())
+  userId    Int
+  campusId  Int
+  total     Int
+  createdAt DateTime       @default(now())
+  user      User           @relation(fields: [userId], references: [id])
+  campus    Campus         @relation(fields: [campusId], references: [id])
+  items     PurchaseItem[]
+}
+
+model PurchaseItem {
+  id         Int      @id @default(autoincrement())
+  purchaseId Int
+  menuItemId Int
+  quantity   Int
+  unitPrice  Int
+  subtotal   Int
+  purchase   Purchase @relation(fields: [purchaseId], references: [id])
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+}
+
+model WalletTransaction {
+  id            Int             @id @default(autoincrement())
+  userId        Int
+  type          String
+  amount        Int
+  reason        String
+  referenceType String
+  referenceId   Int
+  createdAt     DateTime        @default(now())
+  user          User            @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}

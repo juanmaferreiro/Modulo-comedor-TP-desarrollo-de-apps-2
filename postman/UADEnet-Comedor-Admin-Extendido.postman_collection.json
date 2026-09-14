@@ -1,0 +1,99 @@
+{
+  "info": {
+    "name": "UADEnet Comedor - Admin Extendido",
+    "description": "Endpoints administrativos agregados para gestion de menus, platos, turnos y dashboard operativo.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Dashboard admin",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/admin/dashboard?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["admin", "dashboard"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] }
+      }
+    },
+    {
+      "name": "Listar menus admin",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/admin/menus?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["admin", "menus"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] }
+      }
+    },
+    {
+      "name": "Modificar menu",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"campusId\": 1,\n  \"date\": \"2026-09-10\",\n  \"title\": \"Menu actualizado\",\n  \"active\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/menus/1", "host": ["{{baseUrl}}"], "path": ["admin", "menus", "1"] }
+      }
+    },
+    {
+      "name": "Activar desactivar menu",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"active\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/menus/1/status", "host": ["{{baseUrl}}"], "path": ["admin", "menus", "1", "status"] }
+      }
+    },
+    {
+      "name": "Agregar plato",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Wrap vegetariano\",\n  \"description\": \"Tortilla, vegetales y queso\",\n  \"category\": \"MAIN\",\n  \"price\": 3400,\n  \"imageUrl\": \"/images/wrap.svg\",\n  \"available\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/menus/1/items", "host": ["{{baseUrl}}"], "path": ["admin", "menus", "1", "items"] }
+      }
+    },
+    {
+      "name": "Modificar plato",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Milanesa con pure\",\n  \"description\": \"Plato principal actualizado\",\n  \"category\": \"MAIN\",\n  \"price\": 4500,\n  \"imageUrl\": \"/images/milanesa.svg\",\n  \"available\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/menu-items/1", "host": ["{{baseUrl}}"], "path": ["admin", "menu-items", "1"] }
+      }
+    },
+    {
+      "name": "Ocultar mostrar plato",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"available\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/menu-items/1/status", "host": ["{{baseUrl}}"], "path": ["admin", "menu-items", "1", "status"] }
+      }
+    },
+    {
+      "name": "Listar turnos admin",
+      "request": {
+        "method": "GET",
+        "url": { "raw": "{{baseUrl}}/admin/slots?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["admin", "slots"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] }
+      }
+    },
+    {
+      "name": "Modificar turno",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"campusId\": 1,\n  \"date\": \"2026-09-10\",\n  \"startTime\": \"12:00\",\n  \"endTime\": \"12:45\",\n  \"capacity\": 20,\n  \"active\": true\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/slots/1", "host": ["{{baseUrl}}"], "path": ["admin", "slots", "1"] }
+      }
+    },
+    {
+      "name": "Activar desactivar turno",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"active\": false\n}" },
+        "url": { "raw": "{{baseUrl}}/admin/slots/1/status", "host": ["{{baseUrl}}"], "path": ["admin", "slots", "1", "status"] }
+      }
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+{
+  "info": {
+    "name": "UADEnet Comedor",
+    "description": "Coleccion Postman del modulo Sistema de Comedor. Incluye login, sedes, menus, turnos, reservas, wallet, compras y administracion de asistencia.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      { "key": "token", "value": "{{token}}", "type": "string" }
+    ]
+  },
+  "item": [
+    {
+      "name": "Auth",
+      "item": [
+        {
+          "name": "Login alumno",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"sofia.perez@uade.edu.ar\",\n  \"password\": \"uade1234\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] },
+            "description": "Autentica un usuario con mail institucional y devuelve token JWT."
+          }
+        },
+        {
+          "name": "Registro alumno",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"Nuevo Alumno\",\n  \"email\": \"nuevo.alumno@uade.edu.ar\",\n  \"password\": \"uade1234\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/register", "host": ["{{baseUrl}}"], "path": ["auth", "register"] },
+            "description": "Registra un nuevo alumno con mail institucional."
+          }
+        },
+        {
+          "name": "Login admin comedor",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"laura.admin@uade.edu.ar\",\n  \"password\": \"uade1234\"\n}" },
+            "url": { "raw": "{{baseUrl}}/auth/login", "host": ["{{baseUrl}}"], "path": ["auth", "login"] },
+            "description": "Autentica un admin de comedor para endpoints administrativos."
+          }
+        },
+        {
+          "name": "Me",
+          "request": {
+            "method": "GET",
+            "url": { "raw": "{{baseUrl}}/auth/me", "host": ["{{baseUrl}}"], "path": ["auth", "me"] },
+            "description": "Devuelve el usuario autenticado."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comedor Usuario",
+      "item": [
+        {
+          "name": "Listar sedes",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/campuses", "host": ["{{baseUrl}}"], "path": ["campuses"] } }
+        },
+        {
+          "name": "Consultar menu",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/menus?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["menus"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] } }
+        },
+        {
+          "name": "Consultar turnos",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/slots?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["slots"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] } }
+        },
+        {
+          "name": "Crear reserva",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"slotId\": 1\n}" },
+            "url": { "raw": "{{baseUrl}}/reservations", "host": ["{{baseUrl}}"], "path": ["reservations"] },
+            "description": "Crea una reserva, valida cupo/saldo y debita el costo."
+          }
+        },
+        {
+          "name": "Mis reservas",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/reservations/me", "host": ["{{baseUrl}}"], "path": ["reservations", "me"] } }
+        },
+        {
+          "name": "Mi saldo",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/wallet/me", "host": ["{{baseUrl}}"], "path": ["wallet", "me"] } }
+        },
+        {
+          "name": "Movimientos",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/wallet/transactions", "host": ["{{baseUrl}}"], "path": ["wallet", "transactions"] } }
+        },
+        {
+          "name": "Crear compra",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"campusId\": 1,\n  \"items\": [\n    { \"menuItemId\": 1, \"quantity\": 1 }\n  ]\n}" },
+            "url": { "raw": "{{baseUrl}}/purchases", "host": ["{{baseUrl}}"], "path": ["purchases"] },
+            "description": "Registra una compra y descuenta saldo institucional."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin Comedor",
+      "item": [
+        {
+          "name": "Crear turno",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"campusId\": 1,\n  \"date\": \"2026-09-10\",\n  \"startTime\": \"14:00\",\n  \"endTime\": \"14:45\",\n  \"capacity\": 4\n}" },
+            "url": { "raw": "{{baseUrl}}/admin/slots", "host": ["{{baseUrl}}"], "path": ["admin", "slots"] }
+          }
+        },
+        {
+          "name": "Crear menu",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"campusId\": 1,\n  \"date\": \"2026-09-11\",\n  \"title\": \"Menu vegetariano\",\n  \"items\": [\n    {\n      \"name\": \"Wok de verduras\",\n      \"description\": \"Arroz, vegetales y salsa de soja\",\n      \"category\": \"MAIN\",\n      \"price\": 3900\n    }\n  ]\n}" },
+            "url": { "raw": "{{baseUrl}}/admin/menus", "host": ["{{baseUrl}}"], "path": ["admin", "menus"] }
+          }
+        },
+        {
+          "name": "Reservas por dia",
+          "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/admin/reservations?campusId=1&date=2026-09-10", "host": ["{{baseUrl}}"], "path": ["admin", "reservations"], "query": [{ "key": "campusId", "value": "1" }, { "key": "date", "value": "2026-09-10" }] } }
+        },
+        {
+          "name": "Registrar asistencia",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"reservationId\": 1\n}" },
+            "url": { "raw": "{{baseUrl}}/admin/attendance", "host": ["{{baseUrl}}"], "path": ["admin", "attendance"] },
+            "description": "Marca asistencia de una reserva y reintegra el costo al usuario."
+          }
+        }
+      ]
+    }
+  ]
+}
