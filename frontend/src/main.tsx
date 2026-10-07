@@ -27,9 +27,9 @@ const categoryLabels: Record<string, string> = { MAIN: "Principal", DRINK: "Bebi
 const categoryFilters = ["ALL", "MAIN", "DRINK", "DESSERT", "SNACK"];
 const roleLabels: Record<Role, string> = { STUDENT: "Alumno", TEACHER: "Docente", STAFF: "Staff", DINING_ADMIN: "Admin" };
 const demoUsers = [
-  { label: "Alumno", icon: "🎓", email: "sofia.perez@uade.edu.ar" },
-  { label: "Docente", icon: "📚", email: "martin.gomez@uade.edu.ar" },
-  { label: "Admin", icon: "⚙️", email: "laura.admin@uade.edu.ar" }
+  { label: "Alumno", icon: "", email: "sofia.perez@uade.edu.ar" },
+  { label: "Docente", icon: "", email: "martin.gomez@uade.edu.ar" },
+  { label: "Admin", icon: "", email: "laura.admin@uade.edu.ar" }
 ];
 
 // Ventana de reserva: hoy y los proximos 3 dias (igual que valida el backend).
@@ -190,9 +190,12 @@ function App() {
 
     try {
       const [me, campusData, menuData, slotData, reservationData, purchaseData, walletData] = await Promise.all([
+        // Consumimos los datos del usuario para el perfil (modulo Backoffice)
         request<{ user: User }>("/auth/me"),
+        // Consumimos las sedes disponibles (modulo Backoffice)
         request<{ campuses: Campus[] }>("/campuses"),
         request<{ items: MenuItem[] }>(`/menus?campusId=${campusId}&date=${date}`).catch(() => ({ items: [] as MenuItem[] })),
+        // Consumimos el endpoint con el monto de la reserva (modulo Backoffice)
         request<{ slots: Slot[] }>(`/slots?campusId=${campusId}&date=${date}`),
         request<{ reservations: Reservation[] }>("/reservations/me"),
         request<{ purchases: Purchase[] }>("/purchases/me"),
@@ -439,7 +442,8 @@ function App() {
         <p className="eyebrow">Admin</p>
         <h1>Panel comedor</h1>
         <p className="hero-sub">Gestioná operación, menú, turnos y platos.</p>
-        <div className="hero-controls">
+        <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
+              <div className="hero-controls">
           <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
           <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
         </div>
@@ -473,6 +477,7 @@ function App() {
           <div className="popover-dismiss" onClick={() => setIsUserPanelOpen(false)} />
           <aside className="user-popover">
             <div className="user-popover-head">
+              <p className="source-note source-note-dark">Consumimos los datos del usuario para el perfil (módulo Backoffice)</p>
               <p className="eyebrow">Mi cuenta</p>
               <div className="user-line"><span className="avatar-big">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.email}</small></div></div>
               <span className="role-pill">{roleLabels[user.role]}</span>
@@ -527,6 +532,7 @@ function App() {
             <section className="hero">
               <p className="eyebrow">Comedor · UADEnet</p>
               <h1>Reservá tu turno<br />y armá tu pedido</h1>
+              <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
                 <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
                 <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
@@ -552,6 +558,7 @@ function App() {
 
             <section className="block">
               <div className="section-heading"><div><p className="eyebrow">Turnos</p><h2>Elegí cuándo comer</h2></div><span className="soft-pill"><Icon name="refresh" />Costo reintegrable</span></div>
+              <p className="source-note">Consumimos el endpoint con el monto de la reserva (módulo Backoffice)</p>
               <div className="slot-list">
                 {slots.map((slot) => {
                   const soldOut = slot.availableSeats <= 0;
@@ -623,6 +630,7 @@ function App() {
             <div className="hero hero-compact">
               <p className="eyebrow">Operación</p>
               <h1>Control de asistencia</h1>
+              <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
                 <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
                 <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
@@ -768,6 +776,7 @@ function App() {
               </>
             ) : (
               <>
+                <p className="source-note">Consumimos el endpoint con el monto de la reserva (módulo Backoffice)</p>
                 <h2>Confirmar reserva</h2>
                 <p className="muted">Vas a reservar el turno <b>{modal.slot.startTime} - {modal.slot.endTime}</b> en {selectedCampus?.name}. El costo se reintegra cuando se confirma tu asistencia.</p>
                 <div className="refund-box"><div><p className="eyebrow">Costo reintegrable</p><small>Se te devuelve al confirmar asistencia</small></div><strong>{formatMoney(modal.slot.reservationCost)}</strong></div>
