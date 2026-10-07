@@ -38,6 +38,27 @@ function toDateInput(value: Date) {
   return value.toISOString().slice(0, 10);
 }
 
+// Se puede reservar (y el admin cargar menus/turnos) desde hoy hasta 3 dias despues.
+const BOOKING_WINDOW_DAYS = 3;
+
+function todayInput() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
+
+function bookingWindow() {
+  const from = parseDate(todayInput());
+  const to = new Date(from);
+  to.setUTCDate(to.getUTCDate() + BOOKING_WINDOW_DAYS);
+  return { from, to };
+}
+
+function isWithinBookingWindow(value: Date) {
+  const { from, to } = bookingWindow();
+  return value >= from && value <= to;
+}
+
+const outsideWindowMessage = `Solo se permiten fechas entre hoy y los proximos ${BOOKING_WINDOW_DAYS} dias`;
+
 async function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
 
@@ -216,6 +237,11 @@ app.post("/reservations", requireAuth, asyncHandler(async (req, res) => {
     return;
   }
 
+  if (!isWithinBookingWindow(slot.date)) {
+    res.status(422).json({ message: outsideWindowMessage });
+    return;
+  }
+
   const existingReservation = await prisma.reservation.findFirst({
     where: { userId: req.user.id, slotId: slot.id, status: "RESERVED" }
   });
@@ -378,7 +404,7 @@ app.get("/purchases/me", requireAuth, asyncHandler(async (req, res) => {
 
 const menuPayload = z.object({
   campusId: z.number().int().positive(),
-  date: z.string().min(10),
+  date: z.string().min(10).refine((value) => isWithinBookingWindow(parseDate(value)), outsideWindowMessage),
   title: z.string().min(3),
   active: z.boolean().optional()
 });
@@ -394,7 +420,7 @@ const menuItemPayload = z.object({
 
 const slotPayload = z.object({
   campusId: z.number().int().positive(),
-  date: z.string().min(10),
+  date: z.string().min(10).refine((value) => isWithinBookingWindow(parseDate(value)), outsideWindowMessage),
   startTime: z.string().min(4),
   endTime: z.string().min(4),
   capacity: z.number().int().positive(),
@@ -417,7 +443,7 @@ app.post("/admin/menus", requireAuth, requireDiningAdmin, asyncHandler(async (re
   const body = menuPayload.extend({ items: z.array(menuItemPayload).optional() }).safeParse(req.body);
 
   if (!body.success) {
-    res.status(400).json({ message: "Datos invalidos" });
+    res.status(400).json({ message: body.error.issues[0]?.message === outsideWindowMessage ? outsideWindowMessage : "Datos invalidos" });
     return;
   }
 
@@ -438,7 +464,7 @@ app.put("/admin/menus/:id", requireAuth, requireDiningAdmin, asyncHandler(async 
   const body = menuPayload.safeParse(req.body);
 
   if (!body.success) {
-    res.status(400).json({ message: "Datos invalidos" });
+    res.status(400).json({ message: body.error.issues[0]?.message === outsideWindowMessage ? outsideWindowMessage : "Datos invalidos" });
     return;
   }
 
@@ -515,7 +541,7 @@ app.post("/admin/slots", requireAuth, requireDiningAdmin, asyncHandler(async (re
   const body = slotPayload.safeParse(req.body);
 
   if (!body.success) {
-    res.status(400).json({ message: "Datos invalidos" });
+    res.status(400).json({ message: body.error.issues[0]?.message === outsideWindowMessage ? outsideWindowMessage : "Datos invalidos" });
     return;
   }
 
@@ -527,7 +553,7 @@ app.put("/admin/slots/:id", requireAuth, requireDiningAdmin, asyncHandler(async 
   const body = slotPayload.safeParse(req.body);
 
   if (!body.success) {
-    res.status(400).json({ message: "Datos invalidos" });
+    res.status(400).json({ message: body.error.issues[0]?.message === outsideWindowMessage ? outsideWindowMessage : "Datos invalidos" });
     return;
   }
 
