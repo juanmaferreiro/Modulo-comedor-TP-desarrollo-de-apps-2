@@ -7,3 +7,6 @@ coverage/
 .env.*
 .DS_Store
 *.log
+# Bases SQLite locales (la demo se carga sola al arrancar)
+backend/prisma/*.db
+backend/prisma/*.db-journal

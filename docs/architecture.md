@@ -1,96 +1,75 @@
-# Arquitectura y Flujo de Datos
+# Arquitectura y flujo de datos
 
 ## Vision general
 
-El Sistema de Comedor es un modulo de UADEnet orientado a reservas, menus y pagos con saldo institucional.
-
 ```text
-React Frontend
-  -> Express API
-    -> Dominio Comedor
-      -> Prisma ORM
-        -> SQLite local
-      -> Auth Mock CORE
-      -> Wallet Mock CORE
-      -> Pricing Mock Backoffice
-      -> Event Mock Analitica
+Portal Comedor (React)
+   │  token de usuario
+   ▼
+Gateway CORE  /api/v1/dining/*  ──reescribe──►  API Comedor  /api/v1/*
+   │  /api/v1/auth, /api/v1/wallets/me                │
+   ▼                                                  ├─ controllers  (HTTP + validacion zod)
+CORE (auth, wallet, eventos, notificaciones)          ├─ services     (reglas de negocio)
+   ▲                                                  ├─ integrations (puertos hacia otros modulos)
+   │  token de servicio /internal/v1/*                │     ├─ core/  adaptadores reales (HTTP, JWKS, AMQP)
+   └──────────────────────────────────────────────────┤     └─ demo/  CORE y Backoffice simulados
+                                                      └─ Prisma (SQLite: core.db | demo.db)
 ```
 
-## Componentes
+Los services del Comedor no saben en que modo corren: usan las interfaces de `src/integrations/types.ts` (`TokenVerifier`, `WalletGateway`, `BackofficeGateway`, `EventPublisher`). Al arrancar, `INTEGRATION_MODE` elige la implementacion real o la simulada. Por eso la demo ejecuta exactamente la misma logica que el sistema integrado.
 
-- Frontend: portal de usuario y panel admin.
-- Backend API: valida datos, aplica reglas de negocio y expone contratos REST.
-- Prisma ORM: implementa la persistencia real del modulo.
-- SQLite local: almacena usuarios, sedes, menus, platos, turnos, reservas, asistencias, compras y transacciones para la demo.
-- Auth mock: simula autenticacion del modulo CORE.
-- Wallet mock: simula saldo institucional del modulo CORE.
-- Pricing mock: simula costo de reserva configurado en Backoffice Administrativo.
-- Postman: documenta y permite probar los endpoints.
+## Datos y duenios
 
-## Flujo de registro e ingreso
+| Dato | Duenio | Como lo obtiene el Comedor |
+|---|---|---|
+| Identidad (userId, roles) | CORE / Backoffice | JWT RS256 validado localmente con JWKS |
+| Perfil (nombre, legajo, carrera) | Backoffice | API por gateway → proyeccion `UserProfileProjection` |
+| Sedes | Backoffice | `backoffice.location.upserted.v1` + API → `SiteProjection` |
+| Costo de reserva | Backoffice | `backoffice.rate.changed.v1` + API → `RateProjection` |
+| Saldo y movimientos | CORE | El portal consulta `/api/v1/wallets/me`; el Comedor debita y revierte por `/internal/v1` |
+| Menus, platos, turnos, reservas, compras | Comedor | Base propia |
 
-1. El usuario crea cuenta con nombre, mail `@uade.edu.ar` y contraseña.
-2. El backend valida dominio institucional y longitud minima.
-3. La contraseña se guarda hasheada.
-4. El login compara la contraseña ingresada contra el hash.
-5. El backend emite un token JWT sin exponer datos sensibles.
+Las proyecciones permiten seguir operando si Backoffice no responde. Se refrescan cada `BACKOFFICE_CACHE_TTL_MS`.
 
 ## Flujo de reserva
 
-1. El usuario inicia sesion con mail institucional y contraseña.
-2. El frontend consulta sedes, menus y turnos.
-3. El usuario selecciona un turno.
-4. El backend informa el costo de reserva en el listado de turnos.
-5. Al confirmar, el backend valida cupo y saldo.
-6. Se crea la reserva.
-7. Se descuenta saldo institucional.
-8. Se registra una transaccion de debito.
-9. El frontend actualiza saldo e historial.
+1. El portal pide `GET /slots`, que muestra el cupo y el costo vigente de Backoffice.
+2. `POST /reservations`: se valida el turno, la ventana de reserva, el maximo de 2 reservas por turno y el cupo.
+3. Se crea la reserva en `PENDING_PAYMENT`, con el costo congelado y una `Idempotency-Key`.
+4. Debito en CORE: `DINING_RESERVATION`, `externalReference=reservation/{id}`.
+   - `422 WALLET_INSUFFICIENT_FUNDS`: la reserva pasa a `PAYMENT_FAILED` y libera el lugar.
+   - `409 DUPLICATE_REFERENCE`: se adopta el `transactionId` existente.
+   - Timeout: se consulta `by-reference` antes de dar el cobro por fallido.
+5. En una misma transaccion la reserva pasa a `RESERVED`, se guarda el `transactionId` y se encola `dining.reservation.created.v1` en el outbox.
 
-## Flujo de asistencia
+## Flujo de asistencia y reintegro
 
-1. El admin comedor consulta reservas por sede y fecha.
-2. El admin registra asistencia de una reserva activa.
-3. El backend marca la reserva como `ATTENDED`.
-4. El backend reintegra el costo de reserva.
-5. Se registra una transaccion de credito.
+1. El admin busca la reserva por el codigo de 6 digitos y confirma la asistencia.
+2. En una misma transaccion se crea `Attendance`, la reserva pasa a `ATTENDED` con el reintegro `PENDING` y se encola `dining.attendance.recorded.v1`.
+3. Se hace la reversa en CORE sin `amount`, para devolver el total exacto. `ALREADY_REVERSED` cuenta como exito.
+4. Si CORE no responde, el worker reintenta con la misma `Idempotency-Key`. Si CORE rechaza la reversa en forma definitiva, queda `FAILED`.
 
-## Flujo de compra
+## Eventos
 
-1. El usuario consulta el menu disponible.
-2. El usuario agrega productos al carrito lateral.
-3. El usuario confirma la compra antes de debitar saldo.
-4. El backend calcula el total.
-5. El backend valida saldo suficiente.
-6. Se crea la compra y su detalle.
-7. Se descuenta saldo institucional.
-8. Se registra una transaccion de debito.
+**Publicados** (outbox; el worker los envia con `Idempotency-Key = eventId`):
+- `dining.reservation.created.v1`
+- `dining.reservation.cancelled.v1`
+- `dining.attendance.recorded.v1`
 
-## Flujo admin de menu
+**Consumidos** (inbox; el `eventId` y el efecto se guardan en la misma transaccion):
+- `backoffice.rate.changed.v1`
+- `backoffice.location.upserted.v1`
+- `backoffice.user.upserted.v1`
+- `backoffice.user.disabled.v1`
 
-1. El admin comedor selecciona sede y fecha.
-2. El frontend consulta menus del dia.
-3. El admin crea o modifica el menu.
-4. El admin agrega platos con categoria, descripcion, precio, imagen local y disponibilidad.
-5. El backend persiste los cambios en PostgreSQL.
-6. Los usuarios ven solo menus activos y platos disponibles.
+Transporte: webhook firmado con HMAC (`/internal/v1/webhooks/core-events`) o RabbitMQ (`EVENTS_TRANSPORT=amqp`). En el caso de RabbitMQ se usa prefetch, ack manual despues de persistir y nack sin requeue para que el mensaje vaya a retry y despues a la DLQ.
 
-## Flujo admin de turnos
+## Convenciones del contrato aplicadas
 
-1. El admin comedor selecciona sede y fecha.
-2. El frontend consulta turnos configurados.
-3. El admin crea o modifica horarios y cupos.
-4. El backend persiste los cambios.
-5. La reserva de usuario calcula cupos disponibles en base a reservas activas.
-
-## Eventos para integracion futura
-
-- `DiningReservationCreated`
-- `DiningPurchaseCreated`
-- `DiningAttendanceRegistered`
-- `WalletDebited`
-- `WalletCredited`
-
-## Decision tecnica
-
-El modulo usa SQLite + Prisma para persistencia real local sin depender de Docker/PostgreSQL instalado. Las integraciones externas siguen mockeadas porque los modulos CORE, Backoffice y Analitica no estan implementados dentro de este alcance. Para despliegue o integracion final puede migrarse a PostgreSQL manteniendo Prisma y los contratos HTTP.
+- IDs UUID v4. Fechas ISO 8601 en UTC (`startAt`, `endAt`).
+- Dinero como string con dos decimales y la moneda aparte; internamente se guarda en centavos.
+- Errores en `application/problem+json` con `code` estable y `correlationId`.
+- `X-Correlation-Id` se lee o se genera, se devuelve, se propaga a CORE y a los eventos, y se incluye en los logs JSON.
+- El JWT se valida otra vez aunque venga por el gateway. Si llega `X-User-Id`, tiene que coincidir con el `sub` del token.
+- Listados con `{ items, nextCursor }` y `?cursor=&limit=` (maximo 100).
+- `GET /health/live`, `GET /health/ready`, Swagger en `/docs`.

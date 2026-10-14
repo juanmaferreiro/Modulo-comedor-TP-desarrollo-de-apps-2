@@ -1,36 +1,36 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ACCESS, AccessMode, api, currentMode, dining, login, logout as apiLogout, Money, SessionUser, setSessionExpiredHandler } from "./api";
 import "./styles.css";
 
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
-
-type Role = "STUDENT" | "TEACHER" | "STAFF" | "DINING_ADMIN";
-type User = { id: number; name: string; email: string; role: Role; balance: number };
-type Campus = { id: number; name: string; address: string };
-type MenuItem = { id: number; menuId: number; name: string; description: string; category: string; price: number; imageUrl: string; available: boolean };
-type Menu = { id: number; campusId: number; date: string; title: string; active: boolean; items?: MenuItem[] };
-type Slot = { id: number; campusId?: number; date?: string; startTime: string; endTime: string; capacity?: number; active?: boolean; availableSeats: number; reservationCost: number };
-type Reservation = { id: number; slotId?: number; status: string; reservationCost: number; slot?: { id?: number; startTime: string; endTime: string; date: string }; user?: User };
-type Transaction = { id: number; type: string; amount: number; reason: string; createdAt: string };
-type Purchase = { id: number; total: number; createdAt: string; campus?: Campus; items: Array<{ id: number; quantity: number; unitPrice: number; subtotal: number; menuItem?: MenuItem }> };
-type Dashboard = { reservationsTotal: number; reservationsAttended: number; totalCapacity: number; purchasesTotal: number; purchaseRevenue: number };
+type Profile = { id: string; email: string; firstName: string; lastName: string; fullName: string; legajo: string | null; career: string | null; roles: string[] };
+type Site = { id: string; name: string; address: string };
+type Rate = Money & { rateType: string; effectiveFrom: string; source: string };
+type MenuItem = { id: string; menuId: string; name: string; description: string; category: string; price: Money; imageUrl: string; available: boolean };
+type Menu = { id: string; siteId: string; date: string; title: string; active: boolean; items?: MenuItem[] };
+type Slot = { id: string; siteId: string; date: string; startTime: string; endTime: string; capacity: number; active: boolean; availableSeats: number; reservationCost: Money };
+type Reservation = { id: string; slotId: string; checkInCode: string; status: string; cancellationReason: string | null; checkInDeadline: string; cost: Money; refundStatus: string; slot: { id: string; startTime: string; endTime: string; date: string }; site?: { id: string; name: string }; user?: { id: string; fullName: string; email: string } };
+type Transaction = { transactionId: string; type: string; concept: string; amount: string; description: string; createdAt: string };
+type Purchase = { id: string; total: Money; createdAt: string; site?: { name: string }; items: Array<{ id: string; name: string; quantity: number; subtotal: Money }> };
+type Dashboard = { reservationsTotal: number; reservationsAttended: number; totalCapacity: number; purchasesTotal: number; purchaseRevenue: Money };
+type OutboxEvent = { eventId: string; eventType: string; status: string; attempts: number; createdAt: string; envelope: { data: Record<string, unknown> } };
+type InboxMessage = { eventId: string; eventType: string; result: string | null; processedAt: string };
+type DemoInfo = { password: string; users: Array<{ email: string; fullName: string; roles: string[] }> };
+type Paged<T> = { items: T[]; nextCursor: string | null };
 type CartItem = MenuItem & { quantity: number };
 type ModalState = { type: "purchase" } | { type: "reservation"; slot: Slot } | null;
 type AdminForm = "menu" | "item" | "slot" | null;
-type AdminSection = "overview" | "menus" | "slots";
+type AdminSection = "overview" | "menus" | "slots" | "integrations";
 type View = "menu" | "activity" | "purchases" | "attendance" | "admin";
 type Toast = { text: string; kind: "ok" | "error" } | null;
 
-const emptyDashboard: Dashboard = { reservationsTotal: 0, reservationsAttended: 0, totalCapacity: 0, purchasesTotal: 0, purchaseRevenue: 0 };
+const DINING_ADMIN = "DINING_ADMIN";
+const emptyDashboard: Dashboard = { reservationsTotal: 0, reservationsAttended: 0, totalCapacity: 0, purchasesTotal: 0, purchaseRevenue: { amount: "0.00", currency: "ARS" } };
 const imageOptions = ["/images/milanesa.svg", "/images/bowl.svg", "/images/pasta.svg", "/images/ensalada.svg", "/images/hamburguesa.svg", "/images/wrap.svg", "/images/wok.svg", "/images/tarta.svg", "/images/brownie.svg", "/images/cheesecake.svg", "/images/limonada.svg", "/images/cafe.svg"];
 const categoryLabels: Record<string, string> = { MAIN: "Principal", DRINK: "Bebida", DESSERT: "Postre", SNACK: "Snack" };
 const categoryFilters = ["ALL", "MAIN", "DRINK", "DESSERT", "SNACK"];
-const roleLabels: Record<Role, string> = { STUDENT: "Alumno", TEACHER: "Docente", STAFF: "Staff", DINING_ADMIN: "Admin" };
-const demoUsers = [
-  { label: "Alumno", icon: "", email: "sofia.perez@uade.edu.ar" },
-  { label: "Docente", icon: "", email: "martin.gomez@uade.edu.ar" },
-  { label: "Admin", icon: "", email: "laura.admin@uade.edu.ar" }
-];
+const roleLabels: Record<string, string> = { STUDENT: "Alumno", TEACHER: "Docente", STAFF: "Administrativo", DINING_ADMIN: "Admin comedor" };
+const conceptLabels: Record<string, string> = { DINING_RESERVATION: "Reserva de comedor", DINING_PURCHASE: "Compra en comedor", REFUND: "Reintegro", TOP_UP: "Carga de saldo", SCHOLARSHIP: "Beca", PAYROLL: "Sueldo" };
 
 // Ventana de reserva: hoy y los proximos 3 dias (igual que valida el backend).
 const BOOKING_WINDOW_DAYS = 3;
@@ -49,8 +49,14 @@ function clampBookingDate(value: string) {
   return value > maxBookingDate ? maxBookingDate : value;
 }
 
-function formatMoney(value: number) {
-  return `$${value.toLocaleString("es-AR")}`;
+// El dinero llega como string decimal (contrato CORE); solo se convierte para mostrarlo.
+function formatMoney(value: Money | string | number) {
+  const amount = typeof value === "object" ? Number(value.amount) : Number(value);
+  return `$${amount.toLocaleString("es-AR", { maximumFractionDigits: 2 })}`;
+}
+
+function multiply(price: Money, quantity: number) {
+  return Number(price.amount) * quantity;
 }
 
 function formatDate(value: string) {
@@ -58,15 +64,19 @@ function formatDate(value: string) {
   return `${day}/${month}/${year}`;
 }
 
-// El backend no guarda un codigo de ingreso: se deriva del id para mostrarlo y buscarlo.
-function reservationCode(id: number) {
-  return String(100000 + ((id * 245929 + 61613) % 900000));
+function statusLabel(reservation: Pick<Reservation, "status" | "cancellationReason">) {
+  if (reservation.status === "ATTENDED") return "Presente";
+  if (reservation.status === "CANCELLED") return reservation.cancellationReason === "NO_SHOW" ? "Ausente" : "Cancelada";
+  return "Pendiente";
 }
 
-function statusLabel(status: string) {
-  if (status === "ATTENDED") return "Presente";
-  if (status === "CANCELLED") return "Cancelada";
-  return "Pendiente";
+function formatTime(value: string) {
+  return new Date(value).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+}
+
+function roleLabel(roles: string[]) {
+  const role = roles.includes(DINING_ADMIN) ? DINING_ADMIN : roles[0];
+  return roleLabels[role] ?? role ?? "Usuario";
 }
 
 function Logo({ inverted = false }: { inverted?: boolean }) {
@@ -91,26 +101,34 @@ function Icon({ name }: { name: "cart" | "calendar" | "bag" | "x" | "check" | "r
   return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
 }
 
+const emptyItemForm = (menuId = "") => ({ id: "", menuId, name: "", description: "", category: "MAIN", price: "1000.00", imageUrl: "/images/bowl.svg", available: true });
+const emptySlotForm = () => ({ id: "", startTime: "12:00", endTime: "12:45", capacity: 10, active: true });
+
 function App() {
-  const [token, setToken] = useState(() => localStorage.getItem("uadenet-token") ?? "");
-  const [user, setUser] = useState<User | null>(null);
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("sofia.perez@uade.edu.ar");
-  const [password, setPassword] = useState("uade1234");
-  const [name, setName] = useState("");
+  const [accessMode, setAccessMode] = useState<AccessMode>("demo");
+  const [sessionUser, setSessionUser] = useState<SessionUser | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [balance, setBalance] = useState<Money>({ amount: "0.00", currency: "ARS" });
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [authError, setAuthError] = useState("");
-  const [campuses, setCampuses] = useState<Campus[]>([]);
-  const [campusId, setCampusId] = useState(1);
+  const [demoInfo, setDemoInfo] = useState<DemoInfo | null>(null);
+  const [sites, setSites] = useState<Site[]>([]);
+  const [siteId, setSiteId] = useState("");
+  const [rate, setRate] = useState<Rate | null>(null);
   const [date, setDate] = useState(minBookingDate);
   const [items, setItems] = useState<MenuItem[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
-  const [adminReservations, setAdminReservations] = useState<Reservation[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [adminReservations, setAdminReservations] = useState<Reservation[]>([]);
   const [adminMenus, setAdminMenus] = useState<Menu[]>([]);
   const [adminSlots, setAdminSlots] = useState<Slot[]>([]);
   const [dashboard, setDashboard] = useState<Dashboard>(emptyDashboard);
+  const [outbox, setOutbox] = useState<OutboxEvent[]>([]);
+  const [inbox, setInbox] = useState<InboxMessage[]>([]);
+  const [simulatedRate, setSimulatedRate] = useState("1800.00");
   const [toast, setToast] = useState<Toast>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isPurchasing, setIsPurchasing] = useState(false);
@@ -121,23 +139,24 @@ function App() {
   const [adminSection, setAdminSection] = useState<AdminSection>("overview");
   const [isUserPanelOpen, setIsUserPanelOpen] = useState(false);
   const [isCartPanelOpen, setIsCartPanelOpen] = useState(false);
-  const [attSlotId, setAttSlotId] = useState(0);
+  const [attSlotId, setAttSlotId] = useState("");
   const [attCode, setAttCode] = useState("");
   const [attFound, setAttFound] = useState<Reservation | null>(null);
   const [attFeedback, setAttFeedback] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
   const [attFilter, setAttFilter] = useState<"ALL" | "RESERVED" | "ATTENDED">("ALL");
-  const [menuForm, setMenuForm] = useState({ id: 0, title: "Menu del dia", active: true });
-  const [itemForm, setItemForm] = useState({ id: 0, menuId: 0, name: "", description: "", category: "MAIN", price: 1000, imageUrl: "/images/bowl.svg", available: true });
-  const [slotForm, setSlotForm] = useState({ id: 0, startTime: "12:00", endTime: "12:45", capacity: 10, active: true });
+  const [menuForm, setMenuForm] = useState({ id: "", title: "Menu del dia", active: true });
+  const [itemForm, setItemForm] = useState(emptyItemForm());
+  const [slotForm, setSlotForm] = useState(emptySlotForm());
 
-  const headers = useMemo(() => ({ Authorization: `Bearer ${token}`, "Content-Type": "application/json" }), [token]);
-  const isAdmin = user?.role === "DINING_ADMIN";
-  const selectedCampus = campuses.find((campus) => campus.id === campusId);
-  const cartTotal = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const isAdmin = sessionUser?.roles.includes(DINING_ADMIN) ?? false;
+  const isDemo = currentMode() === "demo";
+  const displayName = profile?.fullName || sessionUser?.email || "";
+  const selectedSite = sites.find((site) => site.id === siteId);
+  const cartTotal = cart.reduce((sum, item) => sum + multiply(item.price, item.quantity), 0);
   const cartQuantity = cart.reduce((sum, item) => sum + item.quantity, 0);
   const visibleItems = categoryFilter === "ALL" ? items : items.filter((item) => item.category === categoryFilter);
   const attSlot = adminSlots.find((slot) => slot.id === attSlotId) ?? adminSlots[0];
-  const attReservations = adminReservations.filter((reservation) => (reservation.slotId ?? reservation.slot?.id) === attSlot?.id);
+  const attReservations = adminReservations.filter((reservation) => reservation.slotId === attSlot?.id);
   const attVisible = attReservations.filter((reservation) => attFilter === "ALL" || reservation.status === attFilter);
 
   function notify(text: string, kind: "ok" | "error" = "ok") {
@@ -150,12 +169,21 @@ function App() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const response = await fetch(`${API_URL}${path}`, { ...options, headers: { ...headers, ...(options.headers ?? {}) } });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message ?? "Error de API");
-    return data;
-  }
+  useEffect(() => {
+    setSessionExpiredHandler(() => {
+      resetSession();
+      setAuthError("Tu sesión expiró. Volvé a ingresar.");
+    });
+  }, []);
+
+  // En modo demo se muestran los usuarios preseteados que "envía" Backoffice.
+  useEffect(() => {
+    if (accessMode !== "demo") return;
+    fetch(`${ACCESS.demo.baseUrl}/api/v1/demo/info`)
+      .then((response) => response.json())
+      .then((info: DemoInfo) => setDemoInfo(info))
+      .catch(() => setDemoInfo(null));
+  }, [accessMode]);
 
   async function submitAuth(event: React.FormEvent) {
     event.preventDefault();
@@ -167,79 +195,96 @@ function App() {
     }
 
     try {
-      const endpoint = authMode === "login" ? "/auth/login" : "/auth/register";
-      const body = authMode === "login" ? { email, password } : { name, email, password };
-      const data = await fetch(`${API_URL}${endpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      }).then((response) => response.json());
-
-      if (!data.token) throw new Error(data.message ?? "No se pudo ingresar");
-      localStorage.setItem("uadenet-token", data.token);
-      setToken(data.token);
-      setUser(data.user);
+      const user = await login(accessMode, email, password);
+      setSessionUser(user);
       setView("menu");
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Error inesperado");
+      setAuthError(error instanceof Error ? error.message : "No se pudo ingresar");
     }
   }
 
+  async function loadWallet() {
+    // Saldo y movimientos son de CORE: GET /api/v1/wallets/me -> { amount, currency }.
+    const [wallet, movements] = await Promise.all([
+      api<{ amount: string; currency: string }>("/api/v1/wallets/me"),
+      api<Paged<Transaction>>("/api/v1/wallets/me/transactions?limit=20")
+    ]);
+    setBalance({ amount: wallet.amount, currency: wallet.currency });
+    setTransactions(movements.items);
+  }
+
   async function loadData() {
-    if (!token) return;
+    if (!sessionUser) return;
 
     try {
-      const [me, campusData, menuData, slotData, reservationData, purchaseData, walletData] = await Promise.all([
+      const [profileData, siteData, rateData] = await Promise.all([
         // Consumimos los datos del usuario para el perfil (modulo Backoffice)
-        request<{ user: User }>("/auth/me"),
+        api<Profile>(dining("/profile/me")),
         // Consumimos las sedes disponibles (modulo Backoffice)
-        request<{ campuses: Campus[] }>("/campuses"),
-        request<{ items: MenuItem[] }>(`/menus?campusId=${campusId}&date=${date}`).catch(() => ({ items: [] as MenuItem[] })),
-        // Consumimos el endpoint con el monto de la reserva (modulo Backoffice)
-        request<{ slots: Slot[] }>(`/slots?campusId=${campusId}&date=${date}`),
-        request<{ reservations: Reservation[] }>("/reservations/me"),
-        request<{ purchases: Purchase[] }>("/purchases/me"),
-        request<{ transactions: Transaction[] }>("/wallet/transactions")
+        api<Paged<Site>>(dining("/sites")),
+        // Consumimos el monto de la reserva (modulo Backoffice)
+        api<Rate>(dining("/rates/current")).catch(() => null)
       ]);
 
-      setUser(me.user);
-      setCampuses(campusData.campuses);
-      if (campusData.campuses.length > 0 && !campusData.campuses.some((campus) => campus.id === campusId)) setCampusId(campusData.campuses[0].id);
-      setItems(menuData.items);
-      setSlots(slotData.slots);
-      setReservations(reservationData.reservations);
-      setPurchases(purchaseData.purchases);
-      setTransactions(walletData.transactions);
-      if (me.user.role === "DINING_ADMIN") await loadAdminData();
+      setProfile(profileData);
+      setSites(siteData.items);
+      setRate(rateData);
+
+      const activeSite = siteData.items.some((site) => site.id === siteId) ? siteId : siteData.items[0]?.id ?? "";
+      if (activeSite !== siteId) {
+        setSiteId(activeSite);
+        return;
+      }
+      if (!activeSite) return;
+
+      const query = `siteId=${activeSite}&date=${date}`;
+      const [menuData, slotData, reservationData, purchaseData] = await Promise.all([
+        api<{ menu: Menu }>(dining(`/menus?${query}`)).catch(() => ({ menu: { items: [] as MenuItem[] } as Menu })),
+        api<Paged<Slot>>(dining(`/slots?${query}`)).catch(() => ({ items: [] as Slot[] })),
+        api<Paged<Reservation>>(dining("/reservations/me?limit=50")),
+        api<Paged<Purchase>>(dining("/purchases/me?limit=50"))
+      ]);
+
+      setItems(menuData.menu.items ?? []);
+      setSlots(slotData.items);
+      setReservations(reservationData.items);
+      setPurchases(purchaseData.items);
+      await loadWallet();
+      if (sessionUser.roles.includes(DINING_ADMIN)) await loadAdminData(activeSite);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Error cargando datos", "error");
     }
   }
 
-  async function loadAdminData() {
-    const [menusData, slotsData, reservationsData, dashboardData] = await Promise.all([
-      request<{ menus: Menu[] }>(`/admin/menus?campusId=${campusId}&date=${date}`),
-      request<{ slots: Slot[] }>(`/admin/slots?campusId=${campusId}&date=${date}`),
-      request<{ reservations: Reservation[] }>(`/admin/reservations?campusId=${campusId}&date=${date}`),
-      request<Dashboard>(`/admin/dashboard?campusId=${campusId}&date=${date}`)
+  async function loadAdminData(activeSite = siteId) {
+    const query = `siteId=${activeSite}&date=${date}`;
+    const [menusData, slotsData, reservationsData, dashboardData, outboxData, inboxData] = await Promise.all([
+      api<Paged<Menu>>(dining(`/admin/menus?${query}`)),
+      api<Paged<Slot>>(dining(`/admin/slots?${query}`)).catch(() => ({ items: [] as Slot[] })),
+      api<Paged<Reservation>>(dining(`/admin/reservations?${query}`)),
+      api<Dashboard>(dining(`/admin/dashboard?${query}`)),
+      api<Paged<OutboxEvent>>(dining("/admin/events/outbox?limit=15")),
+      api<Paged<InboxMessage>>(dining("/admin/events/inbox?limit=15"))
     ]);
 
-    setAdminMenus(menusData.menus);
-    setAdminSlots(slotsData.slots);
-    setAdminReservations(reservationsData.reservations);
+    setAdminMenus(menusData.items);
+    setAdminSlots(slotsData.items);
+    setAdminReservations(reservationsData.items);
     setDashboard(dashboardData);
-    if (menusData.menus[0] && itemForm.menuId === 0) setItemForm((current) => ({ ...current, menuId: menusData.menus[0].id }));
+    setOutbox(outboxData.items);
+    setInbox(inboxData.items);
+    if (menusData.items[0] && !itemForm.menuId) setItemForm((current) => ({ ...current, menuId: menusData.items[0].id }));
   }
 
   useEffect(() => {
     loadData();
-  }, [token, campusId, date]);
+  }, [sessionUser, siteId, date]);
 
   useEffect(() => {
     setAttFound(null);
     setAttFeedback(null);
     setAttCode("");
-  }, [campusId, date, attSlotId]);
+  }, [siteId, date, attSlotId]);
 
   function addToCart(item: MenuItem) {
     setCart((current) => {
@@ -250,7 +295,7 @@ function App() {
     notify(`${item.name} agregado al carrito.`);
   }
 
-  function updateCartQuantity(itemId: number, quantity: number) {
+  function updateCartQuantity(itemId: string, quantity: number) {
     if (quantity <= 0) setCart((current) => current.filter((item) => item.id !== itemId));
     else setCart((current) => current.map((item) => item.id === itemId ? { ...item, quantity } : item));
   }
@@ -259,7 +304,7 @@ function App() {
     if (cart.length === 0) return;
     setIsPurchasing(true);
     try {
-      await request("/purchases", { method: "POST", body: JSON.stringify({ campusId, items: cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity })) }) });
+      await api(dining("/purchases"), { method: "POST", body: JSON.stringify({ siteId, items: cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity })) }) });
       setCart([]);
       setModal(null);
       setIsCartPanelOpen(false);
@@ -274,7 +319,7 @@ function App() {
 
   async function reserve(slot: Slot) {
     try {
-      await request("/reservations", { method: "POST", body: JSON.stringify({ slotId: slot.id }) });
+      await api(dining("/reservations"), { method: "POST", body: JSON.stringify({ slotId: slot.id }) });
       setModal(null);
       notify("Reserva confirmada. El reintegro queda pendiente de asistencia.");
       await loadData();
@@ -282,6 +327,14 @@ function App() {
       setModal(null);
       notify(error instanceof Error ? error.message : "No se pudo reservar", "error");
     }
+  }
+
+  async function cancelReservation(reservation: Reservation) {
+    await guarded(async () => {
+      await api(dining(`/reservations/${reservation.id}/cancel`), { method: "PATCH" });
+      notify("Reserva cancelada.");
+      await loadData();
+    });
   }
 
   async function guarded(action: () => Promise<void>) {
@@ -295,8 +348,8 @@ function App() {
   const saveMenu = (event: React.FormEvent) => {
     event.preventDefault();
     return guarded(async () => {
-      await request(menuForm.id ? `/admin/menus/${menuForm.id}` : "/admin/menus", { method: menuForm.id ? "PUT" : "POST", body: JSON.stringify({ campusId, date, title: menuForm.title, active: menuForm.active }) });
-      setMenuForm({ id: 0, title: "Menu del dia", active: true });
+      await api(dining(menuForm.id ? `/admin/menus/${menuForm.id}` : "/admin/menus"), { method: menuForm.id ? "PUT" : "POST", body: JSON.stringify({ siteId, date, title: menuForm.title, active: menuForm.active }) });
+      setMenuForm({ id: "", title: "Menu del dia", active: true });
       setActiveAdminForm(null);
       notify("Menú guardado para la sede seleccionada.");
       await loadData();
@@ -311,8 +364,8 @@ function App() {
         return;
       }
       const payload = { name: itemForm.name, description: itemForm.description, category: itemForm.category, price: itemForm.price, imageUrl: itemForm.imageUrl, available: itemForm.available };
-      await request(itemForm.id ? `/admin/menu-items/${itemForm.id}` : `/admin/menus/${itemForm.menuId}/items`, { method: itemForm.id ? "PUT" : "POST", body: JSON.stringify(payload) });
-      setItemForm({ id: 0, menuId: itemForm.menuId, name: "", description: "", category: "MAIN", price: 1000, imageUrl: "/images/bowl.svg", available: true });
+      await api(dining(itemForm.id ? `/admin/menu-items/${itemForm.id}` : `/admin/menus/${itemForm.menuId}/items`), { method: itemForm.id ? "PUT" : "POST", body: JSON.stringify(payload) });
+      setItemForm(emptyItemForm(itemForm.menuId));
       setActiveAdminForm(null);
       notify("Plato guardado.");
       await loadData();
@@ -322,8 +375,8 @@ function App() {
   const saveSlot = (event: React.FormEvent) => {
     event.preventDefault();
     return guarded(async () => {
-      await request(slotForm.id ? `/admin/slots/${slotForm.id}` : "/admin/slots", { method: slotForm.id ? "PUT" : "POST", body: JSON.stringify({ campusId, date, startTime: slotForm.startTime, endTime: slotForm.endTime, capacity: slotForm.capacity, active: slotForm.active }) });
-      setSlotForm({ id: 0, startTime: "12:00", endTime: "12:45", capacity: 10, active: true });
+      await api(dining(slotForm.id ? `/admin/slots/${slotForm.id}` : "/admin/slots"), { method: slotForm.id ? "PUT" : "POST", body: JSON.stringify({ siteId, date, startTime: slotForm.startTime, endTime: slotForm.endTime, capacity: slotForm.capacity, active: slotForm.active }) });
+      setSlotForm(emptySlotForm());
       setActiveAdminForm(null);
       notify("Turno guardado.");
       await loadData();
@@ -331,26 +384,44 @@ function App() {
   };
 
   const toggleMenu = (menu: Menu) => guarded(async () => {
-    await request(`/admin/menus/${menu.id}/status`, { method: "PATCH", body: JSON.stringify({ active: !menu.active }) });
+    await api(dining(`/admin/menus/${menu.id}/status`), { method: "PATCH", body: JSON.stringify({ active: !menu.active }) });
     await loadData();
   });
 
   const toggleItem = (item: MenuItem) => guarded(async () => {
-    await request(`/admin/menu-items/${item.id}/status`, { method: "PATCH", body: JSON.stringify({ available: !item.available }) });
+    await api(dining(`/admin/menu-items/${item.id}/status`), { method: "PATCH", body: JSON.stringify({ available: !item.available }) });
     await loadData();
   });
 
   const toggleSlot = (slot: Slot) => guarded(async () => {
-    await request(`/admin/slots/${slot.id}/status`, { method: "PATCH", body: JSON.stringify({ active: !slot.active }) });
+    await api(dining(`/admin/slots/${slot.id}/status`), { method: "PATCH", body: JSON.stringify({ active: !slot.active }) });
     await loadData();
   });
 
+  // Demo: simula que Backoffice publica backoffice.rate.changed.v1.
+  const simulateRateChange = (event: React.FormEvent) => {
+    event.preventDefault();
+    return guarded(async () => {
+      await api("/api/v1/demo/backoffice-events", {
+        method: "POST",
+        body: JSON.stringify({ eventType: "backoffice.rate.changed.v1", data: { rateType: "DINING_RESERVATION", amount: simulatedRate, currency: "ARS", effectiveFrom: new Date().toISOString() } })
+      });
+      notify(`Backoffice informó una nueva tarifa de ${formatMoney(simulatedRate)}.`);
+      await loadData();
+    });
+  };
+
   async function markAttendance(reservation: Reservation) {
     try {
-      await request("/admin/attendance", { method: "POST", body: JSON.stringify({ reservationId: reservation.id }) });
+      const result = await api<{ refund: { status: string } }>(dining("/admin/attendance"), { method: "POST", body: JSON.stringify({ reservationId: reservation.id }) });
       setAttFound(null);
       setAttCode("");
-      setAttFeedback({ text: `Asistencia registrada correctamente. Reintegro de ${formatMoney(reservation.reservationCost)} solicitado.`, kind: "ok" });
+      setAttFeedback({
+        text: result.refund.status === "DONE"
+          ? `Asistencia registrada. Reintegro de ${formatMoney(reservation.cost)} acreditado.`
+          : `Asistencia registrada. El reintegro de ${formatMoney(reservation.cost)} se acreditará cuando responda la billetera institucional.`,
+        kind: "ok"
+      });
       await loadData();
     } catch (error) {
       setAttFeedback({ text: error instanceof Error ? error.message : "No se pudo registrar asistencia", kind: "error" });
@@ -359,19 +430,23 @@ function App() {
 
   function searchCode(event: React.FormEvent) {
     event.preventDefault();
-    const found = attReservations.find((reservation) => reservationCode(reservation.id) === attCode.trim());
+    const found = attReservations.find((reservation) => reservation.checkInCode === attCode.trim());
     setAttFound(found ?? null);
     setAttFeedback(found ? null : { text: "No encontramos una reserva con ese código en este turno.", kind: "error" });
   }
 
-  function logout() {
-    localStorage.removeItem("uadenet-token");
-    setToken("");
-    setUser(null);
+  function resetSession() {
+    setSessionUser(null);
+    setProfile(null);
     setCart([]);
     setView("menu");
     setIsCartPanelOpen(false);
     setIsUserPanelOpen(false);
+  }
+
+  async function logout() {
+    await apiLogout();
+    resetSession();
   }
 
   function goTo(next: View) {
@@ -382,50 +457,54 @@ function App() {
   }
 
   function openItemForm(item?: MenuItem) {
-    const fallbackMenu = adminMenus[0]?.id ?? 0;
+    const fallbackMenu = adminMenus[0]?.id ?? "";
     setItemForm(item
-      ? { id: item.id, menuId: item.menuId, name: item.name, description: item.description, category: item.category, price: item.price, imageUrl: item.imageUrl || "/images/bowl.svg", available: item.available }
-      : { id: 0, menuId: itemForm.menuId || fallbackMenu, name: "", description: "", category: "MAIN", price: 1000, imageUrl: "/images/bowl.svg", available: true });
+      ? { id: item.id, menuId: item.menuId, name: item.name, description: item.description, category: item.category, price: item.price.amount, imageUrl: item.imageUrl || "/images/bowl.svg", available: item.available }
+      : emptyItemForm(itemForm.menuId || fallbackMenu));
     setActiveAdminForm("item");
   }
 
   function openSlotForm(slot?: Slot) {
-    setSlotForm(slot
-      ? { id: slot.id, startTime: slot.startTime, endTime: slot.endTime, capacity: slot.capacity ?? 1, active: slot.active ?? true }
-      : { id: 0, startTime: "12:00", endTime: "12:45", capacity: 10, active: true });
+    setSlotForm(slot ? { id: slot.id, startTime: slot.startTime, endTime: slot.endTime, capacity: slot.capacity, active: slot.active } : emptySlotForm());
     setActiveAdminForm("slot");
   }
 
   function openMenuForm(menu?: Menu) {
-    setMenuForm(menu ? { id: menu.id, title: menu.title, active: menu.active } : { id: 0, title: "Menu del dia", active: true });
+    setMenuForm(menu ? { id: menu.id, title: menu.title, active: menu.active } : { id: "", title: "Menu del dia", active: true });
     setActiveAdminForm("menu");
   }
 
-  if (!token || !user) {
+  if (!sessionUser) {
     return (
       <main className="login-page">
         <div className="login-wrap">
           <Logo />
-          <h1>{authMode === "login" ? "Entrá a tu comedor" : "Creá tu cuenta"}</h1>
-          <p className="login-sub">{authMode === "login" ? "Usá tu mail institucional para reservar, comprar y consultar tus movimientos." : "Solo se aceptan cuentas institucionales @uade.edu.ar"}</p>
+          <h1>Entrá a tu comedor</h1>
+          <p className="login-sub">{ACCESS[accessMode].description}</p>
           <section className="login-card">
             <div className="auth-tabs">
-              <button type="button" className={authMode === "login" ? "tab-active" : ""} onClick={() => setAuthMode("login")}>Ingresar</button>
-              <button type="button" className={authMode === "register" ? "tab-active" : ""} onClick={() => setAuthMode("register")}>Registrarse</button>
+              {(["core", "demo"] as const).map((mode) => (
+                <button key={mode} type="button" className={accessMode === mode ? "tab-active" : ""} onClick={() => { setAccessMode(mode); setAuthError(""); }}>{ACCESS[mode].label}</button>
+              ))}
             </div>
             <form onSubmit={submitAuth}>
-              {authMode === "register" && <label>Nombre completo<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Nombre y apellido" /></label>}
               <label>Mail institucional<input value={email} onChange={(event) => setEmail(event.target.value)} placeholder="nombre@uade.edu.ar" /></label>
-              <label>Contraseña<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Mínimo 8 caracteres" /></label>
+              <label>Contraseña<input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Contraseña" /></label>
               {authError && <p className="form-error">{authError}</p>}
-              <button className="btn btn-primary btn-block">{authMode === "login" ? "Ingresar" : "Crear cuenta"}</button>
+              <button className="btn btn-primary btn-block">{accessMode === "core" ? "Ingresar con UADEnet" : "Ingresar a la demo"}</button>
             </form>
-            <div className="demo-users">
-              <p>Acceso demo</p>
-              <div>
-                {demoUsers.map((demo) => <button key={demo.email} type="button" onClick={() => { setAuthMode("login"); setEmail(demo.email); setPassword("uade1234"); setAuthError(""); }}><span>{demo.icon}</span>{demo.label}</button>)}
+            {accessMode === "demo" && (
+              <div className="demo-users">
+                <p>{demoInfo ? "Usuarios preseteados (simulan identidades de Backoffice)" : "La API demo no responde. Levantala con npm run dev:demo."}</p>
+                <div>
+                  {demoInfo?.users.map((demo) => (
+                    <button key={demo.email} type="button" onClick={() => { setEmail(demo.email); setPassword(demoInfo.password); setAuthError(""); }}>
+                      <span>{demo.fullName.slice(0, 1)}</span>{roleLabel(demo.roles)}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
           </section>
         </div>
       </main>
@@ -436,6 +515,10 @@ function App() {
     ? [{ view: "menu", label: "Menú" }, { view: "attendance", label: "Control asistencia" }, { view: "admin", label: "Panel admin" }]
     : [{ view: "menu", label: "Menú" }, { view: "activity", label: "Mis reservas" }, { view: "purchases", label: "Mis compras" }];
 
+  const siteSelect = (
+    <label>Sede<select value={siteId} onChange={(event) => setSiteId(event.target.value)}>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+  );
+
   const adminHeader = (
     <>
       <section className="hero hero-admin">
@@ -443,8 +526,8 @@ function App() {
         <h1>Panel comedor</h1>
         <p className="hero-sub">Gestioná operación, menú, turnos y platos.</p>
         <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
-              <div className="hero-controls">
-          <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+        <div className="hero-controls">
+          {siteSelect}
           <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
         </div>
       </section>
@@ -466,8 +549,9 @@ function App() {
             {navItems.map((item) => <button key={item.view} className={view === item.view ? "nav-active" : ""} onClick={() => goTo(item.view)}>{item.label}</button>)}
           </div>
           <div className="nav-actions">
+            <span className={isDemo ? "mode-badge mode-demo" : "mode-badge"} title={ACCESS[currentMode()].description}>{isDemo ? "Demo" : "UADEnet"}</span>
             {!isAdmin && <button className="round-button" aria-label="Abrir carrito" onClick={() => { setIsCartPanelOpen(true); setIsUserPanelOpen(false); }}><Icon name="cart" />{cartQuantity > 0 && <b>{cartQuantity}</b>}</button>}
-            <button className="round-button avatar" aria-label="Abrir perfil" onClick={() => { setIsUserPanelOpen(!isUserPanelOpen); setIsCartPanelOpen(false); }}>{user.name.slice(0, 1)}</button>
+            <button className="round-button avatar" aria-label="Abrir perfil" onClick={() => { setIsUserPanelOpen(!isUserPanelOpen); setIsCartPanelOpen(false); }}>{displayName.slice(0, 1).toUpperCase()}</button>
           </div>
         </div>
       </nav>
@@ -479,13 +563,14 @@ function App() {
             <div className="user-popover-head">
               <p className="source-note source-note-dark">Consumimos los datos del usuario para el perfil (módulo Backoffice)</p>
               <p className="eyebrow">Mi cuenta</p>
-              <div className="user-line"><span className="avatar-big">{user.name.slice(0, 1)}</span><div><strong>{user.name}</strong><small>{user.email}</small></div></div>
-              <span className="role-pill">{roleLabels[user.role]}</span>
+              <div className="user-line"><span className="avatar-big">{displayName.slice(0, 1).toUpperCase()}</span><div><strong>{displayName}</strong><small>{sessionUser.email}</small></div></div>
+              <span className="role-pill">{roleLabel(sessionUser.roles)}</span>
+              {(profile?.legajo || profile?.career) && <small className="profile-extra">{[profile.legajo && `Legajo ${profile.legajo}`, profile.career].filter(Boolean).join(" · ")}</small>}
             </div>
             <div className="user-popover-body">
               {!isAdmin && (
                 <>
-                  <div className="balance-box"><span>Saldo disponible</span><strong>{formatMoney(user.balance)}</strong></div>
+                  <div className="balance-box"><span>Saldo disponible</span><strong>{formatMoney(balance)}</strong></div>
                   <button className="menu-link" onClick={() => goTo("activity")}><Icon name="calendar" />Mis reservas y movimientos</button>
                   <button className="menu-link" onClick={() => goTo("purchases")}><Icon name="bag" />Historial de compras</button>
                 </>
@@ -501,7 +586,7 @@ function App() {
           <div className="drawer-backdrop" onClick={() => setIsCartPanelOpen(false)} />
           <aside className="cart-drawer">
             <header>
-              <div><h2>Tu carrito</h2><small>Saldo: <b>{formatMoney(user.balance)}</b></small></div>
+              <div><h2>Tu carrito</h2><small>Saldo: <b>{formatMoney(balance)}</b></small></div>
               <button className="close-button" aria-label="Cerrar carrito" onClick={() => setIsCartPanelOpen(false)}><Icon name="x" /></button>
             </header>
             <div className="cart-list">
@@ -509,7 +594,7 @@ function App() {
               {cart.map((item) => (
                 <div className="cart-item" key={item.id}>
                   <img src={item.imageUrl || "/images/bowl.svg"} alt={item.name} />
-                  <div><strong>{item.name}</strong><span>{formatMoney(item.price * item.quantity)}</span></div>
+                  <div><strong>{item.name}</strong><span>{formatMoney(multiply(item.price, item.quantity))}</span></div>
                   <div className="quantity-control">
                     <button aria-label="Quitar uno" onClick={() => updateCartQuantity(item.id, item.quantity - 1)}>−</button>
                     <button aria-label="Agregar uno" onClick={() => updateCartQuantity(item.id, item.quantity + 1)}>+</button>
@@ -534,13 +619,13 @@ function App() {
               <h1>Reservá tu turno<br />y armá tu pedido</h1>
               <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
-                <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+                {siteSelect}
                 <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
               </div>
             </section>
 
             <section className="block">
-              <div className="section-heading"><div><p className="eyebrow">Menú del día</p><h2>{selectedCampus?.name ?? "Sede"}</h2></div><span>{visibleItems.length} opciones</span></div>
+              <div className="section-heading"><div><p className="eyebrow">Menú del día</p><h2>{selectedSite?.name ?? "Sede"}</h2></div><span>{visibleItems.length} opciones</span></div>
               <div className="chips">{categoryFilters.map((category) => <button key={category} className={categoryFilter === category ? "chip chip-active" : "chip"} onClick={() => setCategoryFilter(category)}>{category === "ALL" ? "Todos" : categoryLabels[category]}</button>)}</div>
               <div className="menu-grid">
                 {visibleItems.map((item) => (
@@ -553,12 +638,13 @@ function App() {
                     </div>
                   </article>
                 ))}
+                {visibleItems.length === 0 && <p className="empty">No hay menú publicado para la sede y fecha seleccionadas.</p>}
               </div>
             </section>
 
             <section className="block">
               <div className="section-heading"><div><p className="eyebrow">Turnos</p><h2>Elegí cuándo comer</h2></div><span className="soft-pill"><Icon name="refresh" />Costo reintegrable</span></div>
-              <p className="source-note">Consumimos el endpoint con el monto de la reserva (módulo Backoffice)</p>
+              <p className="source-note">Consumimos el endpoint con el monto de la reserva (módulo Backoffice){rate ? ` · tarifa vigente ${formatMoney(rate)}` : " · Backoffice todavía no informó la tarifa"}</p>
               <div className="slot-list">
                 {slots.map((slot) => {
                   const soldOut = slot.availableSeats <= 0;
@@ -588,21 +674,29 @@ function App() {
                 {reservations.length === 0 && <p className="empty">No hay reservas todavía.</p>}
                 {reservations.map((reservation) => (
                   <article className="card reservation-card" key={reservation.id}>
-                    <header><code>RES-{1000 + reservation.id}</code><div><span className="status-pill">Reservado</span><span className={`status-pill status-${reservation.status.toLowerCase()}`}>{statusLabel(reservation.status)}</span></div></header>
+                    <header><code>RES-{reservation.id.slice(0, 8).toUpperCase()}</code><div><span className={`status-pill status-${reservation.status.toLowerCase()}`}>{statusLabel(reservation)}</span></div></header>
                     <div className="reservation-body">
-                      <div className="reservation-line"><div><strong>{selectedCampus?.name ?? "Comedor"}</strong><small>{reservation.slot ? `${formatDate(reservation.slot.date)} · ${reservation.slot.startTime} - ${reservation.slot.endTime}` : ""}</small></div><span>{formatMoney(reservation.reservationCost)}</span></div>
-                      {reservation.status === "RESERVED" && <div className="code-box"><p className="eyebrow">Código de ingreso</p><strong>{reservationCode(reservation.id).split("").join(" ")}</strong><small>Presentá este código al ingresar al comedor.</small></div>}
+                      <div className="reservation-line"><div><strong>{reservation.site?.name ?? "Comedor"}</strong><small>{`${formatDate(reservation.slot.date)} · ${reservation.slot.startTime} - ${reservation.slot.endTime}`}</small></div><span>{formatMoney(reservation.cost)}</span></div>
+                      {reservation.status === "RESERVED" && (
+                        <>
+                          <div className="code-box"><p className="eyebrow">Código de ingreso</p><strong>{reservation.checkInCode.split("").join(" ")}</strong><small>Presentá este código al ingresar. Tenés hasta las {formatTime(reservation.checkInDeadline)} (10 minutos desde el inicio del turno); si no, la reserva se cancela sin reintegro.</small></div>
+                          <button className="text-button" onClick={() => cancelReservation(reservation)}>Cancelar reserva</button>
+                        </>
+                      )}
+                      {reservation.status === "ATTENDED" && <small className="muted">{reservation.refundStatus === "DONE" ? "Costo reintegrado a tu saldo." : "Reintegro en proceso."}</small>}
+                      {reservation.cancellationReason === "NO_SHOW" && <small className="text-red">No te presentaste dentro de los 10 minutos de tolerancia. El costo no se reintegra.</small>}
                     </div>
                   </article>
                 ))}
               </div>
               <article className="card movements">
                 <h3>Movimientos</h3>
+                <p className="source-note">Saldo y movimientos de la billetera institucional (CORE)</p>
                 {transactions.length === 0 && <p className="empty">No hay movimientos todavía.</p>}
                 {transactions.map((transaction) => (
-                  <div className="movement-row" key={transaction.id}>
-                    <div><span>{transaction.reason}</span><small>{formatDate(transaction.createdAt)}</small></div>
-                    <b className={transaction.type === "CREDIT" ? "credit" : "debit"}>{transaction.type === "CREDIT" ? "+" : "−"}{formatMoney(transaction.amount)}</b>
+                  <div className="movement-row" key={transaction.transactionId}>
+                    <div><span>{transaction.description || conceptLabels[transaction.concept] || transaction.concept}</span><small>{formatDate(transaction.createdAt)}</small></div>
+                    <b className={transaction.type === "DEBIT" ? "debit" : "credit"}>{transaction.type === "DEBIT" ? "−" : "+"}{formatMoney(transaction.amount)}</b>
                   </div>
                 ))}
               </article>
@@ -617,8 +711,8 @@ function App() {
             <div className="purchase-list">
               {purchases.map((purchase) => (
                 <article className="card purchase-card" key={purchase.id}>
-                  <div className="purchase-head"><div><strong>{purchase.campus?.name ?? "Comedor"}</strong><small>{new Date(purchase.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</small></div><b>{formatMoney(purchase.total)}</b></div>
-                  <div className="tag-list">{purchase.items.map((item) => <span key={item.id}>{item.quantity}× {item.menuItem?.name ?? "Producto"}</span>)}</div>
+                  <div className="purchase-head"><div><strong>{purchase.site?.name ?? "Comedor"}</strong><small>{new Date(purchase.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</small></div><b>{formatMoney(purchase.total)}</b></div>
+                  <div className="tag-list">{purchase.items.map((item) => <span key={item.id}>{item.quantity}× {item.name}</span>)}</div>
                 </article>
               ))}
             </div>
@@ -632,9 +726,9 @@ function App() {
               <h1>Control de asistencia</h1>
               <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
-                <label>Sede<select value={campusId} onChange={(event) => setCampusId(Number(event.target.value))}>{campuses.map((campus) => <option key={campus.id} value={campus.id}>{campus.name}</option>)}</select></label>
+                {siteSelect}
                 <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
-                <label>Turno<select value={attSlot?.id ?? 0} onChange={(event) => setAttSlotId(Number(event.target.value))}>{adminSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.startTime} - {slot.endTime}</option>)}</select></label>
+                <label>Turno<select value={attSlot?.id ?? ""} onChange={(event) => setAttSlotId(event.target.value)}>{adminSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.startTime} - {slot.endTime}</option>)}</select></label>
               </div>
             </div>
             <div className="stat-row">
@@ -652,12 +746,12 @@ function App() {
               {attFeedback && <p className={attFeedback.kind === "ok" ? "feedback feedback-ok" : "feedback feedback-error"}><Icon name={attFeedback.kind === "ok" ? "check" : "x"} />{attFeedback.text}</p>}
               {attFound && (
                 <div className="found-card">
-                  <div className="found-head"><div><strong>{attFound.user?.name}</strong><small>{attFound.user?.email}</small></div><span className={`status-pill status-${attFound.status.toLowerCase()}`}>{statusLabel(attFound.status)}</span></div>
+                  <div className="found-head"><div><strong>{attFound.user?.fullName}</strong><small>{attFound.user?.email}</small></div><span className={`status-pill status-${attFound.status.toLowerCase()}`}>{statusLabel(attFound)}</span></div>
                   <div className="found-grid">
-                    <div><small>Código</small><b className="mono">{reservationCode(attFound.id)}</b></div>
-                    <div><small>Sede</small><span>{selectedCampus?.name}</span></div>
+                    <div><small>Código</small><b className="mono">{attFound.checkInCode}</b></div>
+                    <div><small>Sede</small><span>{selectedSite?.name}</span></div>
                     <div><small>Fecha</small><span>{formatDate(date)}</span></div>
-                    <div><small>Horario</small><span>{attFound.slot?.startTime} - {attFound.slot?.endTime}</span></div>
+                    <div><small>Horario</small><span>{attFound.slot.startTime} - {attFound.slot.endTime}</span></div>
                   </div>
                   <button className="btn btn-primary btn-block" disabled={attFound.status !== "RESERVED"} onClick={() => markAttendance(attFound)}>{attFound.status === "RESERVED" ? "Confirmar asistencia" : "Asistencia ya registrada"}</button>
                 </div>
@@ -675,10 +769,10 @@ function App() {
                 <div className="table-row table-header"><span>Usuario</span><span>Código</span><span>Horario</span><span>Estado</span><span>Acción</span></div>
                 {attVisible.map((reservation) => (
                   <div className="table-row" key={reservation.id}>
-                    <span><strong>{reservation.user?.name}</strong><small>{reservation.user?.email}</small></span>
-                    <span className="mono strong">{reservationCode(reservation.id)}</span>
-                    <span className="muted">{reservation.slot?.startTime} - {reservation.slot?.endTime}</span>
-                    <span><b className={`status-pill status-${reservation.status.toLowerCase()}`}>{statusLabel(reservation.status)}</b></span>
+                    <span><strong>{reservation.user?.fullName}</strong><small>{reservation.user?.email}</small></span>
+                    <span className="mono strong">{reservation.checkInCode}</span>
+                    <span className="muted">{reservation.slot.startTime} - {reservation.slot.endTime}</span>
+                    <span><b className={`status-pill status-${reservation.status.toLowerCase()}`}>{statusLabel(reservation)}</b></span>
                     <span>{reservation.status === "ATTENDED" ? <b className="text-green"><Icon name="check" /> Presente</b> : <button className="link-button" disabled={reservation.status !== "RESERVED"} onClick={() => markAttendance(reservation)}>Confirmar</button>}</span>
                   </div>
                 ))}
@@ -696,6 +790,7 @@ function App() {
                 <button className={adminSection === "overview" ? "admin-nav-active" : ""} onClick={() => setAdminSection("overview")}>Resumen</button>
                 <button className={adminSection === "menus" ? "admin-nav-active" : ""} onClick={() => setAdminSection("menus")}>Menús y platos</button>
                 <button className={adminSection === "slots" ? "admin-nav-active" : ""} onClick={() => setAdminSection("slots")}>Turnos</button>
+                <button className={adminSection === "integrations" ? "admin-nav-active" : ""} onClick={() => setAdminSection("integrations")}>Integraciones</button>
               </aside>
 
               <div className="admin-board">
@@ -753,6 +848,53 @@ function App() {
                     </div>
                   </article>
                 )}
+
+                {adminSection === "integrations" && (
+                  <>
+                    <article className="card pad">
+                      <h3 className="card-title">Datos recibidos de otros módulos</h3>
+                      <p className="muted">{isDemo ? "Modo demo: los datos simulan lo que envían CORE y Backoffice." : "Sistema integrado: datos obtenidos de CORE y Backoffice."}</p>
+                      <div className="summary-grid">
+                        <div><span>Tarifa de reserva (Backoffice)</span><strong>{rate ? formatMoney(rate) : "Sin informar"}</strong></div>
+                        <div><span>Sedes (Backoffice)</span><strong>{sites.length}</strong></div>
+                        <div><span>Eventos publicados</span><strong>{outbox.length}</strong></div>
+                        <div><span>Eventos consumidos</span><strong>{inbox.length}</strong></div>
+                      </div>
+                      {isDemo && (
+                        <form className="code-form" onSubmit={simulateRateChange}>
+                          <input className="code-input" value={simulatedRate} onChange={(event) => setSimulatedRate(event.target.value)} placeholder="1800.00" />
+                          <button className="btn btn-primary">Simular cambio de tarifa</button>
+                        </form>
+                      )}
+                    </article>
+                    <article className="card pad">
+                      <h3 className="card-title">Eventos publicados a CORE (outbox)</h3>
+                      <div className="table">
+                        {outbox.map((event) => (
+                          <div className="table-row event-row" key={event.eventId}>
+                            <span className="mono">{event.eventType}</span>
+                            <span><b className={event.status === "ACCEPTED" ? "status-pill status-attended" : "status-pill"}>{event.status}</b></span>
+                            <span className="muted">{new Date(event.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</span>
+                          </div>
+                        ))}
+                        {outbox.length === 0 && <p className="empty">Todavía no se publicaron eventos.</p>}
+                      </div>
+                    </article>
+                    <article className="card pad">
+                      <h3 className="card-title">Eventos consumidos (inbox)</h3>
+                      <div className="table">
+                        {inbox.map((message) => (
+                          <div className="table-row event-row" key={message.eventId}>
+                            <span className="mono">{message.eventType}</span>
+                            <span><b className="status-pill">{message.result ?? "-"}</b></span>
+                            <span className="muted">{new Date(message.processedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</span>
+                          </div>
+                        ))}
+                        {inbox.length === 0 && <p className="empty">Todavía no se recibieron eventos de otros módulos.</p>}
+                      </div>
+                    </article>
+                  </>
+                )}
               </div>
             </div>
           </section>
@@ -769,18 +911,18 @@ function App() {
               <>
                 <h2>Confirmar compra</h2>
                 <p className="muted">Revisá tu pedido antes de pagar con saldo institucional.</p>
-                <div className="modal-list">{cart.map((item) => <div key={item.id}><span>{item.quantity}× {item.name}</span><strong>{formatMoney(item.price * item.quantity)}</strong></div>)}</div>
+                <div className="modal-list">{cart.map((item) => <div key={item.id}><span>{item.quantity}× {item.name}</span><strong>{formatMoney(multiply(item.price, item.quantity))}</strong></div>)}</div>
                 <div className="total-line bordered"><span>Total</span><strong>{formatMoney(cartTotal)}</strong></div>
-                <div className="balance-line"><span><Icon name="card" />Saldo institucional</span><strong>{formatMoney(user.balance)}</strong></div>
+                <div className="balance-line"><span><Icon name="card" />Saldo institucional</span><strong>{formatMoney(balance)}</strong></div>
                 <div className="modal-actions"><button className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" disabled={isPurchasing} onClick={confirmPurchase}>{isPurchasing ? "Procesando..." : "Pagar ahora"}</button></div>
               </>
             ) : (
               <>
                 <p className="source-note">Consumimos el endpoint con el monto de la reserva (módulo Backoffice)</p>
                 <h2>Confirmar reserva</h2>
-                <p className="muted">Vas a reservar el turno <b>{modal.slot.startTime} - {modal.slot.endTime}</b> en {selectedCampus?.name}. El costo se reintegra cuando se confirma tu asistencia.</p>
+                <p className="muted">Vas a reservar el turno <b>{modal.slot.startTime} - {modal.slot.endTime}</b> en {selectedSite?.name}. El costo se reintegra cuando se confirma tu asistencia.</p>
                 <div className="refund-box"><div><p className="eyebrow">Costo reintegrable</p><small>Se te devuelve al confirmar asistencia</small></div><strong>{formatMoney(modal.slot.reservationCost)}</strong></div>
-                <div className="balance-line"><span>Tu saldo actual</span><strong className="text-green">{formatMoney(user.balance)}</strong></div>
+                <div className="balance-line"><span>Tu saldo actual</span><strong className="text-green">{formatMoney(balance)}</strong></div>
                 <div className="modal-actions"><button className="btn btn-secondary" onClick={() => setModal(null)}>Cancelar</button><button className="btn btn-primary" onClick={() => reserve(modal.slot)}>Reservar turno</button></div>
               </>
             )}
@@ -804,9 +946,9 @@ function App() {
               <form className="modal-form" onSubmit={saveItem}>
                 <p className="eyebrow">{itemForm.id ? "Modificar plato" : "Nuevo plato"}</p>
                 <h2>{itemForm.name || "Plato"}</h2>
-                {!itemForm.id && adminMenus.length > 1 && <label>Menú<select value={itemForm.menuId} onChange={(event) => setItemForm({ ...itemForm, menuId: Number(event.target.value) })}>{adminMenus.map((menu) => <option key={menu.id} value={menu.id}>{menu.title}</option>)}</select></label>}
+                {!itemForm.id && adminMenus.length > 1 && <label>Menú<select value={itemForm.menuId} onChange={(event) => setItemForm({ ...itemForm, menuId: event.target.value })}>{adminMenus.map((menu) => <option key={menu.id} value={menu.id}>{menu.title}</option>)}</select></label>}
                 <label>Nombre<input value={itemForm.name} onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })} placeholder="Nombre" /></label>
-                <label>Precio<input type="number" value={itemForm.price} onChange={(event) => setItemForm({ ...itemForm, price: Number(event.target.value) })} /></label>
+                <label>Precio<input type="number" min={0.01} step={0.01} required value={itemForm.price} onChange={(event) => setItemForm({ ...itemForm, price: event.target.value })} /></label>
                 <label>Descripción<input value={itemForm.description} onChange={(event) => setItemForm({ ...itemForm, description: event.target.value })} placeholder="Descripción" /></label>
                 <label>Categoría<select value={itemForm.category} onChange={(event) => setItemForm({ ...itemForm, category: event.target.value })}>{Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
                 <label>Imagen<select value={itemForm.imageUrl} onChange={(event) => setItemForm({ ...itemForm, imageUrl: event.target.value })}>{imageOptions.map((image) => <option key={image} value={image}>{image.replace("/images/", "").replace(".svg", "")}</option>)}</select></label>
@@ -820,7 +962,7 @@ function App() {
                 <h2>{slotForm.startTime} – {slotForm.endTime}</h2>
                 <label>Hora inicio<input type="time" value={slotForm.startTime} onChange={(event) => setSlotForm({ ...slotForm, startTime: event.target.value })} /></label>
                 <label>Hora fin<input type="time" value={slotForm.endTime} onChange={(event) => setSlotForm({ ...slotForm, endTime: event.target.value })} /></label>
-                <label>Cupo<input type="number" value={slotForm.capacity} onChange={(event) => setSlotForm({ ...slotForm, capacity: Number(event.target.value) })} /></label>
+                <label>Cupo<input type="number" min={1} max={500} step={1} required value={slotForm.capacity} onChange={(event) => setSlotForm({ ...slotForm, capacity: Number(event.target.value) })} /></label>
                 <label className="switch-row">Activo<span className="switch"><input type="checkbox" checked={slotForm.active} onChange={(event) => setSlotForm({ ...slotForm, active: event.target.checked })} /><i /></span></label>
                 <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setActiveAdminForm(null)}>Cancelar</button><button className="btn btn-primary">Guardar turno</button></div>
               </form>
