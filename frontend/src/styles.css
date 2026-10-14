@@ -336,3 +336,9 @@ input:focus, select:focus, button:focus-visible { outline: 2px solid var(--secon
 .source-note { background: var(--soft); border-radius: 8px; color: var(--secondary); font-size: 0.7rem; font-weight: 700; margin: 0 0 0.6rem; padding: 0.35rem 0.6rem; }
 .source-note-dark { background: rgba(255, 255, 255, 0.12); color: #cfe0ff; margin: 0.9rem 0 -0.4rem; }
 .user-popover-head .source-note-dark { margin: 0; }
+
+/* Modo de acceso (integrado / demo) e integraciones */
+.mode-badge { background: rgba(255, 255, 255, 0.14); border-radius: 999px; color: #fff; font-size: 0.68rem; font-weight: 800; letter-spacing: 0.04em; padding: 0.25rem 0.6rem; text-transform: uppercase; }
+.mode-badge.mode-demo { background: #f4b740; color: #3a2a00; }
+.profile-extra { color: #b9c4d8; display: block; font-size: 0.74rem; margin-top: 0.4rem; }
+.table-row.event-row { grid-template-columns: 2.2fr 1fr 1fr; }
