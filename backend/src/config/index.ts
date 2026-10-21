@@ -4,6 +4,13 @@
 //            en proceso y datos preseteados, para mostrar el modulo sin depender del resto.
 export type IntegrationMode = "core" | "demo";
 
+// Carga backend/.env (credenciales de CORE, etc.) si existe. Las variables ya definidas no se pisan.
+try {
+  process.loadEnvFile();
+} catch {
+  // Sin .env: se usan las variables del entorno y los defaults.
+}
+
 const mode = (process.env.INTEGRATION_MODE ?? "core") as IntegrationMode;
 
 if (mode !== "core" && mode !== "demo") {
