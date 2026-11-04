@@ -6,14 +6,15 @@
   "scripts": {
     "dev": "cross-env INTEGRATION_MODE=core tsx watch src/server.ts",
     "dev:demo": "cross-env INTEGRATION_MODE=demo tsx watch src/server.ts",
-    "build": "tsc",
+    "build": "prisma generate && tsc",
     "start": "cross-env INTEGRATION_MODE=core node dist/server.js",
     "start:demo": "cross-env INTEGRATION_MODE=demo node dist/server.js",
     "db:setup": "prisma generate && cross-env DATABASE_URL=file:./core.db prisma migrate deploy && cross-env DATABASE_URL=file:./demo.db prisma migrate deploy",
     "db:migrate": "cross-env DATABASE_URL=file:./core.db prisma migrate dev",
     "demo:reset": "tsx prisma/seed.ts",
     "prisma:generate": "prisma generate",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start:railway": "node scripts/start.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -41,5 +42,8 @@
     "prisma": "^5.22.0",
     "tsx": "^4.7.1",
     "typescript": "^5.4.2"
+  },
+  "engines": {
+    "node": ">=20.12"
   }
 }

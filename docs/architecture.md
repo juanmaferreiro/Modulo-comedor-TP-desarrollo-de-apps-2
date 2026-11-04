@@ -23,7 +23,7 @@ Los services del Comedor no saben en que modo corren: usan las interfaces de `sr
 | Dato | Duenio | Como lo obtiene el Comedor |
 |---|---|---|
 | Identidad (userId, roles) | CORE / Backoffice | JWT RS256 validado localmente con JWKS |
-| Perfil (nombre, legajo, carrera) | Backoffice | API por gateway → proyeccion `UserProfileProjection` |
+| Perfil (nombre, legajo, carrera) | Backoffice | API directa (token de servicio de CORE) → proyeccion `UserProfileProjection` |
 | Sedes | Backoffice | `backoffice.location.upserted.v1` + API → `SiteProjection` |
 | Costo de reserva | Backoffice | `backoffice.rate.changed.v1` + API → `RateProjection` |
 | Saldo y movimientos | CORE | El portal consulta `/api/v1/wallets/me`; el Comedor debita y revierte por `/internal/v1` |
@@ -54,13 +54,16 @@ Las proyecciones permiten seguir operando si Backoffice no responde. Se refresca
 **Publicados** (outbox; el worker los envia con `Idempotency-Key = eventId`):
 - `dining.reservation.created.v1`
 - `dining.reservation.cancelled.v1`
-- `dining.attendance.recorded.v1`
+- `dining.attendance.recorded.v1` (con `siteId`, `refundAmount` y `currency` opcionales)
+- `dining.purchase.completed.v1` (pedido de alta en el catalogo, para la facturacion por sede de Analitica)
 
 **Consumidos** (inbox; el `eventId` y el efecto se guardan en la misma transaccion):
 - `backoffice.rate.changed.v1`
 - `backoffice.location.upserted.v1`
 - `backoffice.user.upserted.v1`
 - `backoffice.user.disabled.v1`
+
+Acuerdo entre grupos: el evento avisa y el dato se vuelve a leer por REST de su duenio. Al consumir un evento de Backoffice se actualiza la proyeccion con lo que trae y, despues de confirmarlo, se relee la tarifa, las sedes o el perfil por su API. Para nuestros eventos, los demas releen la reserva con `GET /internal/v1/reservations/{id}` (token de servicio).
 
 Transporte: webhook firmado con HMAC (`/internal/v1/webhooks/core-events`) o RabbitMQ (`EVENTS_TRANSPORT=amqp`). En el caso de RabbitMQ se usa prefetch, ack manual despues de persistir y nack sin requeue para que el mensaje vaya a retry y despues a la DLQ.
 

@@ -63,8 +63,8 @@ export const DEMO_USERS = [
     lastName: "Fernandez",
     legajo: "A-0412",
     career: null,
-    roles: ["STAFF", "DINING_ADMIN"],
-    permissions: ["wallet:read:self", "dining:admin"],
+    roles: ["ADMIN", "OPERATIONS_ADMIN"],
+    permissions: ["wallet:read:self", "wallet:credit:self", "dining:manage", "campus-events:manage"],
     status: "ACTIVE",
     initialBalanceCents: 500_000,
     initialConcept: "PAYROLL"

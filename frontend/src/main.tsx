@@ -24,12 +24,14 @@ type AdminSection = "overview" | "menus" | "slots" | "integrations";
 type View = "menu" | "activity" | "purchases" | "attendance" | "admin";
 type Toast = { text: string; kind: "ok" | "error" } | null;
 
-const DINING_ADMIN = "DINING_ADMIN";
+const DINING_ADMIN = "OPERATIONS_ADMIN";
+// El panel admin se habilita por permiso, igual que en el backend.
+const DINING_MANAGE = "dining:manage";
 const emptyDashboard: Dashboard = { reservationsTotal: 0, reservationsAttended: 0, totalCapacity: 0, purchasesTotal: 0, purchaseRevenue: { amount: "0.00", currency: "ARS" } };
 const imageOptions = ["/images/milanesa.svg", "/images/bowl.svg", "/images/pasta.svg", "/images/ensalada.svg", "/images/hamburguesa.svg", "/images/wrap.svg", "/images/wok.svg", "/images/tarta.svg", "/images/brownie.svg", "/images/cheesecake.svg", "/images/limonada.svg", "/images/cafe.svg"];
 const categoryLabels: Record<string, string> = { MAIN: "Principal", DRINK: "Bebida", DESSERT: "Postre", SNACK: "Snack" };
 const categoryFilters = ["ALL", "MAIN", "DRINK", "DESSERT", "SNACK"];
-const roleLabels: Record<string, string> = { STUDENT: "Alumno", TEACHER: "Docente", STAFF: "Administrativo", DINING_ADMIN: "Admin comedor" };
+const roleLabels: Record<string, string> = { STUDENT: "Alumno", TEACHER: "Docente", ADMIN: "Administrativo", OPERATIONS_ADMIN: "Admin comedor" };
 const conceptLabels: Record<string, string> = { DINING_RESERVATION: "Reserva de comedor", DINING_PURCHASE: "Compra en comedor", REFUND: "Reintegro", TOP_UP: "Carga de saldo", SCHOLARSHIP: "Beca", PAYROLL: "Sueldo" };
 
 // Ventana de reserva: hoy y los proximos 3 dias (igual que valida el backend).
@@ -148,7 +150,7 @@ function App() {
   const [itemForm, setItemForm] = useState(emptyItemForm());
   const [slotForm, setSlotForm] = useState(emptySlotForm());
 
-  const isAdmin = sessionUser?.roles.includes(DINING_ADMIN) ?? false;
+  const isAdmin = sessionUser?.permissions?.includes(DINING_MANAGE) ?? false;
   const isDemo = currentMode() === "demo";
   const displayName = profile?.fullName || sessionUser?.email || "";
   const selectedSite = sites.find((site) => site.id === siteId);
@@ -250,7 +252,7 @@ function App() {
       setReservations(reservationData.items);
       setPurchases(purchaseData.items);
       await loadWallet();
-      if (sessionUser.roles.includes(DINING_ADMIN)) await loadAdminData(activeSite);
+      if (sessionUser.permissions?.includes(DINING_MANAGE)) await loadAdminData(activeSite);
     } catch (error) {
       notify(error instanceof Error ? error.message : "Error cargando datos", "error");
     }

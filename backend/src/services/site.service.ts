@@ -18,6 +18,11 @@ const sitesSync = throttled("sedes", config.backoffice.cacheTtlMs, async () => {
   })));
 });
 
+// Relectura forzada (llego backoffice.location.upserted.v1).
+export function refreshSites() {
+  return sitesSync.run(true);
+}
+
 export function serializeSite(site: Site) {
   return { id: site.id, name: site.name, address: site.address, diningLocationId: site.diningLocationId, status: site.status };
 }

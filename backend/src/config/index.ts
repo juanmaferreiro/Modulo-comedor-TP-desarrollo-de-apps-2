@@ -12,6 +12,7 @@ try {
 }
 
 const mode = (process.env.INTEGRATION_MODE ?? "core") as IntegrationMode;
+const coreUrl = process.env.CORE_URL ?? "https://core-api-production-e458.up.railway.app";
 
 if (mode !== "core" && mode !== "demo") {
   throw new Error(`INTEGRATION_MODE invalido: ${mode}. Usar "core" o "demo".`);
@@ -24,27 +25,33 @@ export const config = {
   sourceModule: "dining",
 
   core: {
-    // URL del gateway de CORE. Todo lo de otros modulos pasa por aca.
-    url: process.env.CORE_URL ?? "http://localhost:8080",
+    // URL de CORE: tokens, wallet y eventos pasan siempre por aca.
+    url: coreUrl,
     clientId: process.env.CORE_CLIENT_ID ?? "dining-service",
     clientSecret: process.env.CORE_CLIENT_SECRET ?? "",
-    jwtIssuer: process.env.CORE_JWT_ISSUER ?? "uadenet-core",
+    // CORE firma sus tokens con iss = su propia URL (verificado contra el token de servicio, 04/11).
+    jwtIssuer: process.env.CORE_JWT_ISSUER ?? coreUrl,
     jwtAudience: process.env.CORE_JWT_AUDIENCE ?? "uadenet",
     requestTimeoutMs: Number(process.env.CORE_TIMEOUT_MS ?? 8000)
   },
 
-  // Rutas de Backoffice expuestas por el gateway. No estan en el contrato de CORE v1:
-  // confirmarlas con el equipo de Backoffice y ajustar por variable de entorno.
+  // Backoffice se consulta directo (no por el gateway) con el token de servicio de CORE, en sus
+  // lecturas internas BO1 (openapi-internas.yaml). Piden el permiso backoffice:read.
+  // locations y rates todavia no estan publicadas en BO1: Backoffice las tiene pendientes.
   backoffice: {
-    userPath: process.env.BACKOFFICE_USER_PATH ?? "/api/v1/backoffice/users/{userId}",
-    sitesPath: process.env.BACKOFFICE_SITES_PATH ?? "/api/v1/backoffice/sites",
-    ratePath: process.env.BACKOFFICE_RATE_PATH ?? "/api/v1/backoffice/rates/DINING_RESERVATION",
+    url: process.env.BACKOFFICE_URL ?? "https://backend-production-e464.up.railway.app",
+    userPath: process.env.BACKOFFICE_USER_PATH ?? "/internal/v1/users/{userId}",
+    sitesPath: process.env.BACKOFFICE_SITES_PATH ?? "/internal/v1/sites",
+    locationsPath: process.env.BACKOFFICE_LOCATIONS_PATH ?? "/internal/v1/locations",
+    ratesPath: process.env.BACKOFFICE_RATES_PATH ?? "/internal/v1/rates",
     cacheTtlMs: Number(process.env.BACKOFFICE_CACHE_TTL_MS ?? 5 * 60 * 1000)
   },
 
   events: {
     // "webhook" (POST de CORE a /internal/v1/webhooks/core-events) o "amqp" (cola propia en RabbitMQ).
     transport: (process.env.EVENTS_TRANSPORT ?? "webhook") as "webhook" | "amqp",
+    // CORE devuelve un secreto por suscripcion y se guarda en WebhookSubscription.
+    // Este solo hace falta para suscripciones dadas de alta a mano.
     webhookSecret: process.env.CORE_WEBHOOK_SECRET ?? "",
     publicWebhookUrl: process.env.PUBLIC_WEBHOOK_URL ?? "",
     amqpUrl: process.env.AMQP_URL ?? "",
@@ -67,7 +74,10 @@ export const WALLET_CONCEPTS = {
 
 export const CURRENCY = "ARS";
 export const DINING_RATE_TYPE = "DINING_RESERVATION";
-export const DINING_ADMIN_ROLE = "DINING_ADMIN";
+// El comedor lo administra el rol OPERATIONS_ADMIN de CORE. Se autoriza por su permiso
+// (CORE pide leer `permissions` del JWT, no los roles).
+export const DINING_ADMIN_ROLE = "OPERATIONS_ADMIN";
+export const DINING_MANAGE_PERMISSION = "dining:manage";
 
 // Se puede reservar (y el admin cargar menus/turnos) desde hoy hasta 3 dias despues.
 export const BOOKING_WINDOW_DAYS = 3;

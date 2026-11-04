@@ -167,6 +167,15 @@ export async function listUserReservations(userId: string, limit: number, offset
   });
 }
 
+// Para otros modulos: releer una reserva despues de recibir un evento dining.reservation.*.
+export async function getReservation(reservationId: string) {
+  const reservation = await prisma.reservation.findFirst({ where: { id: reservationId, status: { in: VISIBLE_STATUSES } }, include: { slot: true } });
+  if (!reservation) throw new HttpError(404, "DINING_RESERVATION_NOT_FOUND", "Reserva inexistente");
+
+  const site = (await siteNames([reservation.slot.siteId])).get(reservation.slot.siteId);
+  return serializeReservation(reservation, { site: site && { id: site.id, name: site.name } });
+}
+
 export async function cancelReservation(userId: string, reservationId: string) {
   const reservation = await prisma.reservation.findUnique({ where: { id: reservationId } });
 
@@ -319,10 +328,15 @@ export async function registerAttendance(reservationId: string, validatedByUserI
       data: { status: "ATTENDED", refundStatus: "PENDING", refundIdempotencyKey: randomUUID() }
     });
 
+    // siteId, refundAmount y currency son opcionales (agregados en v1): con la asistencia se
+    // devuelve el total del cobro, y Analitica lo descuenta de la facturacion de la sede.
     await enqueue(tx, DINING_EVENTS.attendanceRecorded, `reservation/${reservation.id}`, {
       reservationId: reservation.id,
       userId: reservation.userId,
-      attendedAt: created.checkedInAt.toISOString()
+      attendedAt: created.checkedInAt.toISOString(),
+      siteId: reservation.slot.siteId,
+      refundAmount: toAmount(reservation.costCents),
+      currency: reservation.currency
     }, created.checkedInAt);
 
     return created;

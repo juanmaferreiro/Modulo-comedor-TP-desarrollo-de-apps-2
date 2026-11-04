@@ -27,27 +27,32 @@ export function serializeProfile(profile: Profile) {
   };
 }
 
+// Relee el perfil de Backoffice y actualiza la proyeccion. Devuelve null si Backoffice no responde.
+// `fallback` completa email y roles con lo que trae el token cuando Backoffice no los informa.
+export async function refreshProfile(userId: string, fallback: { email: string; roles: string[] } = { email: "", roles: [] }) {
+  const fetched = await integrations.backoffice.fetchUser(userId).catch((error) => {
+    log.error("No se pudo obtener el perfil de Backoffice", { error: (error as Error).message });
+    return null;
+  });
+  if (!fetched) return null;
+
+  const data = {
+    email: fetched.email || fallback.email,
+    firstName: fetched.firstName,
+    lastName: fetched.lastName,
+    legajo: fetched.legajo ?? null,
+    career: fetched.career ?? null,
+    roles: (fetched.roles.length ? fetched.roles : fallback.roles).join(","),
+    status: fetched.status
+  };
+  return prisma.userProfileProjection.upsert({ where: { id: userId }, create: { id: userId, ...data }, update: data });
+}
+
 export async function getProfile(user: AuthUser) {
   let profile = await prisma.userProfileProjection.findUnique({ where: { id: user.id } });
 
   if (!profile || isStale(profile)) {
-    const fetched = await integrations.backoffice.fetchUser(user.id).catch((error) => {
-      log.error("No se pudo obtener el perfil de Backoffice", { error: (error as Error).message });
-      return null;
-    });
-
-    if (fetched) {
-      const data = {
-        email: fetched.email || user.email,
-        firstName: fetched.firstName,
-        lastName: fetched.lastName,
-        legajo: fetched.legajo ?? null,
-        career: fetched.career ?? null,
-        roles: (fetched.roles.length ? fetched.roles : user.roles).join(","),
-        status: fetched.status
-      };
-      profile = await prisma.userProfileProjection.upsert({ where: { id: user.id }, create: { id: user.id, ...data }, update: data });
-    }
+    profile = (await refreshProfile(user.id, user)) ?? profile;
   }
 
   // Si Backoffice no responde y no hay proyeccion, se arma con lo que trae el token.

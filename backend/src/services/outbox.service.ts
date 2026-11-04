@@ -12,7 +12,9 @@ const MAX_ATTEMPTS = 10;
 export const DINING_EVENTS = {
   reservationCreated: "dining.reservation.created.v1",
   reservationCancelled: "dining.reservation.cancelled.v1",
-  attendanceRecorded: "dining.attendance.recorded.v1"
+  attendanceRecorded: "dining.attendance.recorded.v1",
+  // Nuevo, para la facturacion por sede de Analitica (pedido de alta en el catalogo de CORE).
+  purchaseCompleted: "dining.purchase.completed.v1"
 } as const;
 
 // Se guarda en la MISMA transaccion que el hecho de negocio (patron outbox):

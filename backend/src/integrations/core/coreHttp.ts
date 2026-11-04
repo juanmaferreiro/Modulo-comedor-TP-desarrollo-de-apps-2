@@ -38,8 +38,8 @@ async function serviceToken() {
 
 type RequestOptions = { body?: unknown; headers?: Record<string, string>; query?: Record<string, string> };
 
-async function rawRequest(method: string, path: string, options: RequestOptions = {}): Promise<CoreResponse> {
-  const url = new URL(path, config.core.url);
+async function rawRequest(method: string, path: string, options: RequestOptions = {}, baseUrl: string = config.core.url): Promise<CoreResponse> {
+  const url = new URL(path, baseUrl);
   Object.entries(options.query ?? {}).forEach(([key, value]) => url.searchParams.set(key, value));
 
   try {
@@ -59,24 +59,34 @@ async function rawRequest(method: string, path: string, options: RequestOptions 
     const body = text ? JSON.parse(text) : null;
     return { ok: response.ok, status: response.status, body };
   } catch (error) {
-    log.error("Fallo la llamada a CORE", { method, path, error: (error as Error).message });
+    log.error("Fallo la llamada a otro modulo", { baseUrl, method, path, error: (error as Error).message });
     throw new CoreUnavailableError((error as Error).message);
   }
 }
 
 // Llamada backend-a-backend autenticada con nuestro token de servicio (nunca con el del usuario).
-export async function coreRequest<T = any>(method: string, path: string, options: RequestOptions = {}): Promise<CoreResponse<T>> {
+// El token siempre lo emite CORE; si el destino es otro modulo, lo valida con el JWKS de CORE.
+async function serviceRequest<T = any>(baseUrl: string, method: string, path: string, options: RequestOptions = {}): Promise<CoreResponse<T>> {
   const token = await serviceToken();
-  const response = await rawRequest(method, path, { ...options, headers: { Authorization: `Bearer ${token}`, ...options.headers } });
+  const response = await rawRequest(method, path, { ...options, headers: { Authorization: `Bearer ${token}`, ...options.headers } }, baseUrl);
 
   // Token revocado o rotado: se descarta y se reintenta una sola vez.
   if (response.status === 401) {
     cachedToken = null;
     const retryToken = await serviceToken();
-    return rawRequest(method, path, { ...options, headers: { Authorization: `Bearer ${retryToken}`, ...options.headers } });
+    return rawRequest(method, path, { ...options, headers: { Authorization: `Bearer ${retryToken}`, ...options.headers } }, baseUrl);
   }
 
   return response;
+}
+
+export function coreRequest<T = any>(method: string, path: string, options: RequestOptions = {}) {
+  return serviceRequest<T>(config.core.url, method, path, options);
+}
+
+// Consulta directa a Backoffice: no pasa por el gateway de CORE.
+export function backofficeRequest<T = any>(method: string, path: string, options: RequestOptions = {}) {
+  return serviceRequest<T>(config.backoffice.url, method, path, options);
 }
 
 export function problemCode(response: CoreResponse) {

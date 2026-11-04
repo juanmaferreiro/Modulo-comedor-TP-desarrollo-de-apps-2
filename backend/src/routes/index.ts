@@ -63,6 +63,8 @@ export const internalRouter = Router();
 internalRouter.get("/webhooks/core-events", messagingController.webhookChallenge);
 internalRouter.post("/webhooks/core-events", messagingController.webhookReceive);
 internalRouter.get("/reservations", requireService, messagingController.userCalendar);
+internalRouter.get("/reservations/:id", requireService, messagingController.reservationById);
+internalRouter.get("/purchases/:id", requireService, messagingController.purchaseById);
 internalRouter.get("/reports/billing", requireService, messagingController.billing);
 
 // ---------------------------------------------------------------------------

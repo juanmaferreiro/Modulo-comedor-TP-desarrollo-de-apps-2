@@ -10,7 +10,7 @@ El mismo backend y el mismo frontend funcionan de dos maneras. Lo unico que camb
 |---|---|---|
 | Login y token | CORE (`/api/v1/auth/login`, JWT RS256 validado con JWKS) | CORE simulado dentro de la API, mismas rutas y payloads |
 | Saldo y cobros | CORE (`/internal/v1/wallets/...`) | Billetera simulada con las mismas reglas (idempotencia, `externalReference`, reversas) |
-| Perfil, sedes y tarifa | Backoffice (API por gateway + eventos `backoffice.*.v1`) | Datos preseteados (`backend/src/integrations/demo/data.ts`) |
+| Perfil, sedes y tarifa | Backoffice (API directa con token de servicio de CORE + eventos `backoffice.*.v1`) | Datos preseteados (`backend/src/integrations/demo/data.ts`) |
 | Eventos publicados | `POST /internal/v1/events` (outbox) | Quedan en el outbox como aceptados, visibles en el panel admin |
 | Base de datos | `backend/prisma/core.db` | `backend/prisma/demo.db` (se carga sola al arrancar) |
 | Puerto por defecto | 4000 | 4001 |
@@ -54,14 +54,15 @@ Backend:
 |---|---|---|
 | `INTEGRATION_MODE` | `core` | `core` o `demo` (los scripts de npm ya la setean) |
 | `PORT` | 4000 / 4001 | Puerto |
-| `CORE_URL` | `http://localhost:8080` | Gateway de CORE |
+| `CORE_URL` | `https://core-api-production-e458.up.railway.app` | CORE (tokens, wallet, eventos) |
 | `CORE_CLIENT_ID` / `CORE_CLIENT_SECRET` | `dining-service` / vacio | Credenciales del token de servicio (pedirlas a CORE, nunca en Git) |
-| `CORE_JWT_ISSUER` / `CORE_JWT_AUDIENCE` | `uadenet-core` / `uadenet` | Validacion local del JWT |
+| `CORE_JWT_ISSUER` / `CORE_JWT_AUDIENCE` | `CORE_URL` / `uadenet` | Validacion local del JWT (CORE usa su URL como `iss`) |
 | `EVENTS_TRANSPORT` | `webhook` | `webhook` o `amqp` |
-| `CORE_WEBHOOK_SECRET` | vacio | Secreto HMAC de `X-UADEnet-Signature` |
+| `CORE_WEBHOOK_SECRET` | vacio | Secreto HMAC extra. Los de cada suscripcion los devuelve CORE y se guardan en la base |
 | `PUBLIC_WEBHOOK_URL` | vacio | URL de `/internal/v1/webhooks/core-events` para suscribirse |
 | `AMQP_URL` / `AMQP_QUEUE` | vacio / `dining.backoffice-sync.v1` | Consumo por RabbitMQ |
-| `BACKOFFICE_USER_PATH`, `BACKOFFICE_SITES_PATH`, `BACKOFFICE_RATE_PATH` | ver `src/config` | Rutas de Backoffice por el gateway |
+| `BACKOFFICE_URL` | `https://backend-production-e464.up.railway.app` | URL de Backoffice (se consulta directo, sin el gateway) |
+| `BACKOFFICE_USER_PATH`, `BACKOFFICE_SITES_PATH`, `BACKOFFICE_LOCATIONS_PATH`, `BACKOFFICE_RATES_PATH` | `/internal/v1/...` | Lecturas internas de Backoffice (BO1) |
 | `DINING_PURCHASE_CONCEPT` | `DINING_PURCHASE` | `concept` de las compras (ver pendientes) |
 | `CORE_DATABASE_URL` / `DEMO_DATABASE_URL` | `file:./core.db` / `file:./demo.db` | Base de cada modo |
 
@@ -71,6 +72,37 @@ Frontend:
 |---|---|
 | `VITE_CORE_GATEWAY_URL` | `http://localhost:8080` |
 | `VITE_DEMO_API_URL` | `http://localhost:4001` |
+
+## Despliegue en Railway
+
+Un proyecto con tres servicios, todos desde este repo de GitHub. En cada servicio: **Settings → Root Directory** y **Config file path** (el config no sigue al Root Directory).
+
+| Servicio | Root Directory | Config file path | Volumen |
+|---|---|---|---|
+| `dining-api` (integrado) | `/backend` | `/backend/railway.json` | montado en `/data` |
+| `dining-demo` (opcional, para presentar) | `/backend` | `/backend/railway.json` | montado en `/data` |
+| `dining-web` | `/frontend` | `/frontend/railway.json` | no |
+
+Variables de `dining-api`:
+
+```
+INTEGRATION_MODE=core
+CORE_DATABASE_URL=file:/data/core.db
+CORE_CLIENT_ID=dining-service
+CORE_CLIENT_SECRET=<el que dio CORE>
+PUBLIC_WEBHOOK_URL=https://<dominio de dining-api>/internal/v1/webhooks/core-events
+```
+
+Variables de `dining-demo`: `INTEGRATION_MODE=demo` y `DEMO_DATABASE_URL=file:/data/demo.db`.
+
+Variables de `dining-web` (se usan al compilar):
+
+```
+VITE_CORE_GATEWAY_URL=https://core-api-production-e458.up.railway.app
+VITE_DEMO_API_URL=https://<dominio de dining-demo>
+```
+
+El arranque (`npm run start:railway`) aplica las migraciones y levanta la API. El healthcheck es `/health/ready`.
 
 ## Endpoints
 
@@ -85,7 +117,7 @@ El gateway reescribe `/api/v1/dining/*` a `/api/v1/*`. Por eso la API responde c
 - `POST /purchases`, `GET /purchases/me`
 - `GET /calendar/me` - turnos de comedor para el calendario de los portales
 
-**Admin comedor** (`DINING_ADMIN`): `/admin/menus`, `/admin/menu-items`, `/admin/slots`, `/admin/reservations`, `/admin/attendance`, `/admin/dashboard`, `/admin/events/outbox`, `/admin/events/inbox`
+**Admin comedor** (rol `OPERATIONS_ADMIN`, se autoriza por el permiso `dining:manage`): `/admin/menus`, `/admin/menu-items`, `/admin/slots`, `/admin/reservations`, `/admin/attendance`, `/admin/dashboard`, `/admin/events/outbox`, `/admin/events/inbox`
 
 **Internos** (token de servicio)
 - `GET /internal/v1/reservations?userId` - para el backend de los portales
@@ -108,9 +140,11 @@ El gateway reescribe `/api/v1/dining/*` a `/api/v1/*`. Por eso la API responde c
 
 ## Pendientes a acordar con otros equipos
 
-- **CORE:** `DINING_PURCHASE` no esta en el catalogo de `concept` v1. Hay que pedir que lo agreguen o acordar uno existente.
-- **CORE:** pedir `clientId` y `clientSecret` de `dining-service`, la allowlist del webhook o la cola `dining.backoffice-sync.v1` por PR a `contracts/topology.yaml`.
-- **Backoffice:** confirmar las rutas y los payloads de usuario, sedes y tarifa. Tambien como se identifica una ubicacion de tipo comedor en `backoffice.location.upserted.v1`.
+- **CORE:** `DINING_PURCHASE` no esta en el enum de `concept` de la API de CORE: un debito de compra hoy da 400. Hay que pedir que lo agreguen o acordar uno existente.
+- **CORE:** dar de alta `dining.purchase.completed.v1` en el catalogo (facturacion por sede de Analitica).
+- **CORE:** nuestro token de servicio no tiene `backoffice:read` (lo piden las lecturas de Backoffice). Los usuarios de prueba son ADMIN, STUDENT y TEACHER: falta uno con `OPERATIONS_ADMIN`.
+- **CORE:** configurar `DINING_SERVICE_URL` en el gateway y la allowlist del webhook con la URL de nuestro backend en Railway.
+- **Backoffice:** sus lecturas internas rechazan el token del CORE real (validan contra el CORE simulado). Faltan `/internal/v1/locations` y `/internal/v1/rates` (las tienen pendientes).
 
 ## Documentacion adicional
 

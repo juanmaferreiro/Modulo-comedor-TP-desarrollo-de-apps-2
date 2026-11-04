@@ -166,6 +166,16 @@ model InboxMessage {
   result      String?
 }
 
+// Suscripciones por webhook en CORE. CORE devuelve el secreto HMAC una sola vez, al crearla:
+// se guarda para validar la firma de cada entrega.
+model WebhookSubscription {
+  id          String   @id
+  eventType   String   @unique
+  callbackUrl String
+  secret      String
+  createdAt   DateTime @default(now())
+}
+
 // Patron outbox: el evento se guarda en la misma transaccion que el hecho de negocio
 // y un worker lo publica en CORE con Idempotency-Key = eventId.
 model OutboxEvent {

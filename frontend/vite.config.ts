@@ -5,5 +5,9 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173
+  },
+  // En Railway se sirve con `vite preview` bajo un dominio *.up.railway.app.
+  preview: {
+    allowedHosts: true
   }
 });

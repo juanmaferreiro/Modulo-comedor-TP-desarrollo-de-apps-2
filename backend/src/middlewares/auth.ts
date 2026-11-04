@@ -1,5 +1,5 @@
 import { NextFunction, Response } from "express";
-import { config, DINING_ADMIN_ROLE } from "../config";
+import { config, DINING_MANAGE_PERMISSION } from "../config";
 import { integrations } from "../integrations";
 import { AuthRequest, HttpError, asyncHandler } from "../utils/http";
 
@@ -27,7 +27,7 @@ export const requireAuth = asyncHandler(async (req, _res, next) => {
 });
 
 export function requireDiningAdmin(req: AuthRequest, _res: Response, next: NextFunction) {
-  if (!req.user?.roles.includes(DINING_ADMIN_ROLE)) {
+  if (!req.user?.permissions.includes(DINING_MANAGE_PERMISSION)) {
     next(new HttpError(403, "FORBIDDEN", "Permisos insuficientes"));
     return;
   }

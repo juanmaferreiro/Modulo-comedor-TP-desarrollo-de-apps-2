@@ -3,9 +3,13 @@ import { DINING_RATE_TYPE } from "../config";
 import { prisma } from "../lib/prisma";
 import { EventEnvelopeInput } from "../schemas";
 import { log } from "../utils/context";
-import { saveRate } from "./rate.service";
+import { refreshProfile } from "./profile.service";
+import { refreshRate, saveRate } from "./rate.service";
+import { refreshSites } from "./site.service";
 
 // Eventos de otros modulos que consume el Comedor (catalogo CORE §11).
+// Acuerdo entre grupos: el evento avisa y el dato se vuelve a leer por REST de su duenio.
+// Con lo que trae el evento se actualiza la proyeccion al instante y despues se relee.
 export const CONSUMED_EVENTS = [
   "backoffice.rate.changed.v1",
   "backoffice.location.upserted.v1",
@@ -17,10 +21,6 @@ export type InboxResult = "PROCESSED" | "IGNORED" | "DUPLICATE";
 
 type Tx = Prisma.TransactionClient;
 
-function isDiningLocation(data: Record<string, unknown>) {
-  return /DINING|CAFETERIA/i.test(String(data.type ?? "")) || /comedor|buffet|cafeter/i.test(String(data.name ?? ""));
-}
-
 async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSED" | "IGNORED"> {
   const data = event.data as Record<string, any>;
 
@@ -30,19 +30,18 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
       await saveRate(String(data.amount), String(data.currency ?? "ARS"), String(data.effectiveFrom ?? event.occurredAt), tx);
       return "PROCESSED";
 
-    case "backoffice.location.upserted.v1": {
-      // Nos interesan solo las ubicaciones que son comedores; la sede queda habilitada para el Comedor.
-      if (!isDiningLocation(data)) return "IGNORED";
-      const site = { diningLocationId: String(data.locationId), capacity: data.capacity ?? null, status: String(data.status ?? "ACTIVE") };
-      await tx.siteProjection.upsert({
-        where: { id: String(data.siteId) },
-        create: { id: String(data.siteId), name: String(data.siteName ?? data.name), address: String(data.address ?? ""), ...site },
-        update: site
+    case "backoffice.location.upserted.v1":
+      // data: {locationId, siteId, name, capacity, status}. No dice si es un comedor ni trae el
+      // nombre de la sede: se actualiza el cupo del comedor ya conocido y las sedes se releen por REST.
+      // El status es del espacio, no de la sede: no se copia.
+      await tx.siteProjection.updateMany({
+        where: { diningLocationId: String(data.locationId) },
+        data: { capacity: data.capacity ?? null }
       });
       return "PROCESSED";
-    }
 
     case "backoffice.user.upserted.v1": {
+      // data: {userId, email, status, roles[], careerIds[]}. Nombre, legajo y carrera se releen por REST.
       const profile = { email: String(data.email), roles: Array.isArray(data.roles) ? data.roles.join(",") : "", status: String(data.status ?? "ACTIVE") };
       await tx.userProfileProjection.upsert({ where: { id: String(data.userId) }, create: { id: String(data.userId), ...profile }, update: profile });
       return "PROCESSED";
@@ -57,21 +56,42 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
   }
 }
 
+// Relectura por REST despues de confirmar el evento. Si Backoffice no responde queda lo que
+// trajo el evento y la sincronizacion periodica lo corrige; no se rechaza la entrega.
+async function rereadFromOwner(event: EventEnvelopeInput) {
+  const data = event.data as Record<string, any>;
+
+  try {
+    switch (event.eventType) {
+      case "backoffice.rate.changed.v1": return await refreshRate();
+      case "backoffice.location.upserted.v1": return await refreshSites();
+      case "backoffice.user.upserted.v1": return await refreshProfile(String(data.userId));
+    }
+  } catch (error) {
+    log.error("No se pudo releer el dato de Backoffice", { eventId: event.eventId, error: (error as Error).message });
+  }
+}
+
 // Algoritmo del contrato §10.3: el eventId se inserta en el inbox y el efecto se aplica
 // en la misma transaccion. Si el eventId ya estaba es una reentrega: no se repite el efecto.
 export async function handleEvent(event: EventEnvelopeInput): Promise<InboxResult> {
+  let result: InboxResult;
+
   try {
-    return await prisma.$transaction(async (tx) => {
+    result = await prisma.$transaction(async (tx) => {
       await tx.inboxMessage.create({ data: { eventId: event.eventId, eventType: event.eventType } });
-      const result = await applyEffect(tx, event);
-      await tx.inboxMessage.update({ where: { eventId: event.eventId }, data: { result } });
-      log.info("Evento consumido", { eventId: event.eventId, eventType: event.eventType, result });
-      return result;
+      const effect = await applyEffect(tx, event);
+      await tx.inboxMessage.update({ where: { eventId: event.eventId }, data: { result: effect } });
+      log.info("Evento consumido", { eventId: event.eventId, eventType: event.eventType, result: effect });
+      return effect;
     });
   } catch (error) {
     if ((error as { code?: string }).code === "P2002") return "DUPLICATE";
     throw error;
   }
+
+  if (result === "PROCESSED") await rereadFromOwner(event);
+  return result;
 }
 
 export async function listInbox(limit: number, offset: number) {

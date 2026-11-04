@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { config } from "../config";
+import { webhookSecrets } from "../integrations/core/subscriptions";
 import { eventEnvelopeSchema, parse } from "../schemas";
 import * as dashboardService from "../services/dashboard.service";
 import * as inboxService from "../services/inbox.service";
 import * as outboxService from "../services/outbox.service";
+import * as purchaseService from "../services/purchase.service";
 import * as reservationService from "../services/reservation.service";
 import { asyncHandler, HttpError, list, page, pageQuery } from "../utils/http";
 
@@ -16,16 +17,20 @@ export const webhookChallenge = asyncHandler(async (req, res) => {
   res.type("text/plain").send(String(req.query.challenge ?? ""));
 });
 
-function validSignature(rawBody: Buffer, header: string | undefined) {
-  if (!config.events.webhookSecret || !header?.startsWith("sha256=")) return false;
-  const expected = createHmac("sha256", config.events.webhookSecret).update(rawBody).digest("hex");
-  const received = header.slice("sha256=".length);
-  // Comparacion en tiempo constante.
-  return expected.length === received.length && timingSafeEqual(Buffer.from(expected), Buffer.from(received));
+// CORE da un secreto por suscripcion: la firma vale si coincide con alguno de los guardados.
+function validSignature(rawBody: Buffer, header: string | undefined, secrets: string[]) {
+  if (!header?.startsWith("sha256=")) return false;
+  const received = Buffer.from(header.slice("sha256=".length));
+
+  return secrets.some((secret) => {
+    const expected = Buffer.from(createHmac("sha256", secret).update(rawBody).digest("hex"));
+    // Comparacion en tiempo constante.
+    return expected.length === received.length && timingSafeEqual(expected, received);
+  });
 }
 
 export const webhookReceive = asyncHandler(async (req, res) => {
-  if (!validSignature(req.rawBody ?? Buffer.alloc(0), req.header("X-UADEnet-Signature"))) {
+  if (!validSignature(req.rawBody ?? Buffer.alloc(0), req.header("X-UADEnet-Signature"), await webhookSecrets())) {
     throw new HttpError(401, "WEBHOOK_SIGNATURE_INVALID", "Firma del webhook invalida");
   }
 
@@ -45,6 +50,16 @@ export const userCalendar = asyncHandler(async (req, res) => {
   const from = typeof req.query.from === "string" ? req.query.from : undefined;
   const to = typeof req.query.to === "string" ? req.query.to : undefined;
   res.json(list(await reservationService.listCalendar(userId, from, to)));
+});
+
+// Relectura de una reserva despues de un evento dining.reservation.* o dining.attendance.*.
+export const reservationById = asyncHandler(async (req, res) => {
+  res.json({ reservation: await reservationService.getReservation(req.params.id) });
+});
+
+// Relectura de una compra despues de dining.purchase.completed.v1.
+export const purchaseById = asyncHandler(async (req, res) => {
+  res.json({ purchase: await purchaseService.getPurchase(req.params.id) });
 });
 
 // Analitica / finanzas: facturacion del comedor por sede.

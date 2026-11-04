@@ -108,6 +108,12 @@ Object.assign(paths, {
   "/internal/v1/reservations": {
     get: { tags: ["Integracion"], summary: "Turnos de comedor de un usuario (para el backend de los portales)", ...service, parameters: [{ name: "userId", in: "query", required: true, schema: { type: "string", format: "uuid" } }, { name: "from", in: "query", schema: { type: "string", format: "date" } }, { name: "to", in: "query", schema: { type: "string", format: "date" } }], responses: { 200: ok("Entradas", listOf("CalendarEntry")), ...commonErrors } }
   },
+  "/internal/v1/reservations/{id}": {
+    get: { tags: ["Integracion"], summary: "Reserva por id (para releerla despues de un evento dining.*)", ...service, parameters: [uuidParam("id")], responses: { 200: ok("Reserva", { type: "object", properties: { reservation: ref("Reservation") } }), 404: problem("Reserva inexistente"), ...commonErrors } }
+  },
+  "/internal/v1/purchases/{id}": {
+    get: { tags: ["Integracion"], summary: "Compra por id (para releerla despues de dining.purchase.completed.v1)", ...service, parameters: [uuidParam("id")], responses: { 200: ok("Compra", { type: "object", properties: { purchase: ref("Purchase") } }), 404: problem("Compra inexistente"), ...commonErrors } }
+  },
   "/internal/v1/reports/billing": {
     get: { tags: ["Integracion"], summary: "Facturacion del comedor por sede (Analitica)", ...service, parameters: [{ name: "from", in: "query", required: true, schema: { type: "string", format: "date" } }, { name: "to", in: "query", required: true, schema: { type: "string", format: "date" } }], responses: { 200: ok("Facturacion", { type: "object" }), ...commonErrors } }
   },

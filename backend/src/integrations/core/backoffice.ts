@@ -1,11 +1,14 @@
 import { config, DINING_RATE_TYPE } from "../../config";
 import { log } from "../../utils/context";
 import { BackofficeGateway, BackofficeSite, BackofficeUser } from "../types";
-import { coreRequest } from "./coreHttp";
+import { backofficeRequest } from "./coreHttp";
 
-// Backoffice es duenio de usuarios, sedes y tarifas. Lo consultamos por el gateway de CORE
-// con nuestro token de servicio. Los mapeos son tolerantes porque el contrato de Backoffice
-// no esta publicado en CORE v1 (ver config.backoffice).
+// Backoffice es duenio de usuarios, sedes y tarifas. Lo consultamos directo (sin el gateway
+// de CORE) con nuestro token de servicio emitido por CORE; Backoffice lo valida con el JWKS.
+// Esquemas: openapi.yaml de Backoffice (User, Site, Location, Rate).
+
+const PAGE_LIMIT = "100";
+const DINING_LOCATION_TYPE = "COMEDOR";
 
 function items(body: any): any[] {
   if (Array.isArray(body)) return body;
@@ -14,35 +17,36 @@ function items(body: any): any[] {
 }
 
 function toUser(raw: any): BackofficeUser {
+  const careers = Array.isArray(raw.careers) ? raw.careers : [];
   return {
-    id: String(raw.id ?? raw.userId),
+    id: String(raw.userId ?? raw.id),
     email: String(raw.email ?? ""),
-    firstName: String(raw.firstName ?? raw.name ?? ""),
-    lastName: String(raw.lastName ?? raw.surname ?? ""),
-    legajo: raw.legajo ?? raw.studentNumber ?? null,
-    career: raw.career ?? raw.program ?? null,
+    firstName: String(raw.firstName ?? ""),
+    lastName: String(raw.lastName ?? ""),
+    legajo: raw.fileNumber ?? null,
+    career: careers[0]?.careerName ?? careers[0]?.careerCode ?? null,
     roles: Array.isArray(raw.roles) ? raw.roles.map(String) : [],
     status: String(raw.status ?? "ACTIVE")
   };
 }
 
-function toSite(raw: any): BackofficeSite {
-  const locations = Array.isArray(raw.locations) ? raw.locations : [];
-  const dining = locations.find((location: any) => /DINING|CAFETERIA/i.test(String(location.type ?? "")) || /comedor|buffet/i.test(String(location.name ?? "")));
-
+// diningLocationId undefined = no se pudo saber (no pisa lo que ya teniamos).
+function toSite(raw: any, dining: Map<string, any> | null): BackofficeSite {
+  const siteId = String(raw.siteId ?? raw.id);
+  const location = dining?.get(siteId);
   return {
-    id: String(raw.id ?? raw.siteId),
+    id: siteId,
     name: String(raw.name ?? ""),
     address: String(raw.address ?? ""),
-    diningLocationId: dining?.locationId ?? dining?.id ?? null,
-    capacity: dining?.capacity ?? null,
+    diningLocationId: dining ? location?.locationId ?? null : undefined,
+    capacity: dining ? location?.capacity ?? null : undefined,
     status: String(raw.status ?? "ACTIVE")
   };
 }
 
-async function get(path: string) {
+async function get(path: string, query: Record<string, string> = {}) {
   try {
-    const response = await coreRequest("GET", path);
+    const response = await backofficeRequest("GET", path, { query });
     if (response.ok) return response.body;
     log.error("Backoffice respondio con error", { path, status: response.status });
   } catch (error) {
@@ -51,25 +55,49 @@ async function get(path: string) {
   return null;
 }
 
+// Recorre todas las paginas de un listado { items, nextCursor }. null si alguna falla.
+async function getAll(path: string, query: Record<string, string> = {}) {
+  const all: any[] = [];
+  let cursor: string | null = null;
+
+  do {
+    const body: any = await get(path, { ...query, limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) });
+    if (!body) return null;
+    all.push(...items(body));
+    cursor = body.nextCursor ?? null;
+  } while (cursor);
+
+  return all;
+}
+
 export const coreBackoffice: BackofficeGateway = {
   async fetchUser(userId) {
     const body = await get(config.backoffice.userPath.replace("{userId}", encodeURIComponent(userId)));
-    return body ? toUser(body.user ?? body) : null;
+    return body ? toUser(body) : null;
   },
 
   async fetchSites() {
-    const body = await get(config.backoffice.sitesPath);
-    return items(body).map(toSite);
+    const [sites, locations] = await Promise.all([
+      getAll(config.backoffice.sitesPath),
+      getAll(config.backoffice.locationsPath, { type: DINING_LOCATION_TYPE, status: "ACTIVE" })
+    ]);
+    if (!sites) return [];
+
+    const dining = locations && new Map(locations.map((location) => [String(location.siteId), location]));
+    return sites.map((site) => toSite(site, dining));
   },
 
+  // Sin history devuelve la version vigente; la global (siteId null) tiene prioridad.
   async fetchDiningRate() {
-    const body = await get(config.backoffice.ratePath);
-    if (!body?.amount) return null;
+    const body = await get(config.backoffice.ratesPath, { rateType: DINING_RATE_TYPE });
+    const rates = items(body);
+    const rate = rates.find((candidate) => !candidate.siteId) ?? rates[0];
+    if (!rate?.amount) return null;
     return {
-      rateType: String(body.rateType ?? DINING_RATE_TYPE),
-      amount: String(body.amount),
-      currency: String(body.currency ?? "ARS"),
-      effectiveFrom: String(body.effectiveFrom ?? new Date(0).toISOString())
+      rateType: String(rate.rateType ?? DINING_RATE_TYPE),
+      amount: String(rate.amount),
+      currency: String(rate.currency ?? "ARS"),
+      effectiveFrom: String(rate.effectiveFrom ?? new Date(0).toISOString())
     };
   }
 };

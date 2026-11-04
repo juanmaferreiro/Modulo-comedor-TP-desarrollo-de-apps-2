@@ -4,7 +4,8 @@ import { integrations } from "../integrations";
 import { prisma } from "../lib/prisma";
 import { PurchasePayload } from "../schemas";
 import { AuthUser, HttpError } from "../utils/http";
-import { money } from "../utils/money";
+import { money, toAmount } from "../utils/money";
+import { DINING_EVENTS, enqueue } from "./outbox.service";
 import { getActiveSite, siteNames } from "./site.service";
 
 type PurchaseWithItems = Awaited<ReturnType<typeof prisma.purchase.findFirstOrThrow>> & {
@@ -77,16 +78,39 @@ export async function createPurchase(user: AuthUser, data: PurchasePayload) {
     throw error;
   }
 
-  const completed = await prisma.purchase.update({
-    where: { id: purchase.id },
-    data: { status: "COMPLETED", transactionId: payment.transactionId },
-    include: { items: { include: { menuItem: true } } }
+  // En la misma transaccion que la compra confirmada se encola el evento (outbox).
+  const completed = await prisma.$transaction(async (tx) => {
+    const updated = await tx.purchase.update({
+      where: { id: purchase.id },
+      data: { status: "COMPLETED", transactionId: payment.transactionId },
+      include: { items: { include: { menuItem: true } } }
+    });
+
+    await enqueue(tx, DINING_EVENTS.purchaseCompleted, `purchase/${updated.id}`, {
+      purchaseId: updated.id,
+      userId: updated.userId,
+      siteId: updated.siteId,
+      total: toAmount(updated.totalCents),
+      currency: updated.currency,
+      completedAt: new Date().toISOString()
+    });
+
+    return updated;
   });
 
   return {
     purchase: serializePurchase(completed, { id: site.id, name: site.name }),
     remainingBalance: payment.balanceAfter ? { amount: payment.balanceAfter, currency: completed.currency } : null
   };
+}
+
+// Para otros modulos: releer una compra despues de recibir dining.purchase.completed.v1.
+export async function getPurchase(purchaseId: string) {
+  const purchase = await prisma.purchase.findFirst({ where: { id: purchaseId, status: "COMPLETED" }, include: { items: { include: { menuItem: true } } } });
+  if (!purchase) throw new HttpError(404, "DINING_PURCHASE_NOT_FOUND", "Compra inexistente");
+
+  const site = (await siteNames([purchase.siteId])).get(purchase.siteId);
+  return serializePurchase(purchase, site && { id: site.id, name: site.name });
 }
 
 export async function listUserPurchases(userId: string, limit: number, offset: number) {

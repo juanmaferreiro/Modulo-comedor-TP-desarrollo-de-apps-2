@@ -61,10 +61,15 @@ export const demoBackoffice: BackofficeGateway = {
   }
 };
 
-// En la demo no hay bus: el evento queda aceptado en el outbox y se loguea,
-// asi se puede mostrar exactamente que se le mandaria a CORE.
+// En la demo no hay bus: el evento se valida contra el catalogo como lo haria CORE,
+// queda aceptado en el outbox y se loguea, asi se ve exactamente que se le mandaria.
 export const demoEvents: EventPublisher = {
   async publish(envelope) {
+    const error = mockCore.validateEvent(envelope);
+    if (error) {
+      log.error("[demo] CORE rechazaria el evento", { eventType: envelope.eventType, error });
+      return { status: "FAILED", error };
+    }
     log.info("[demo] evento publicado", { eventType: envelope.eventType, eventId: envelope.eventId });
     return { status: "ACCEPTED" };
   }

@@ -12,6 +12,11 @@ const rateSync = throttled("tarifa", config.backoffice.cacheTtlMs, async () => {
   if (rate) await saveRate(rate.amount, rate.currency, rate.effectiveFrom);
 });
 
+// Relectura forzada (llego backoffice.rate.changed.v1).
+export function refreshRate() {
+  return rateSync.run(true);
+}
+
 export async function saveRate(amount: string, currency: string, effectiveFrom: string, client: Pick<typeof prisma, "rateProjection"> = prisma) {
   const from = new Date(effectiveFrom);
   const amountCents = parseAmount(amount);

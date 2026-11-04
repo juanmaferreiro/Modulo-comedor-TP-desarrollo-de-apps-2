@@ -11,6 +11,30 @@ import { DEMO_USERS } from "./data";
 // codigo del Comedor sea identico en ambos modos.
 
 const KEY_ID = "demo-core-key";
+const SERVICE_PERMISSIONS = ["events:publish", "wallet:debit:any", "webhooks:manage"];
+
+// Catalogo de eventos de CORE (CORE_INTEGRACION §11): campos obligatorios de `data`.
+// Solo los que publica o consume el Comedor.
+export const EVENT_CATALOG: Record<string, { source: string; fields: string[] }> = {
+  "dining.reservation.created.v1": { source: "dining", fields: ["reservationId", "userId", "siteId", "slotAt", "amount", "currency"] },
+  "dining.reservation.cancelled.v1": { source: "dining", fields: ["reservationId", "userId", "slotAt", "cancelledAt"] },
+  "dining.attendance.recorded.v1": { source: "dining", fields: ["reservationId", "userId", "attendedAt"] },
+  // Pedido de alta en el catalogo (todavia no esta en CORE_INTEGRACION §11).
+  "dining.purchase.completed.v1": { source: "dining", fields: ["purchaseId", "userId", "siteId", "total", "currency", "completedAt"] },
+  "backoffice.user.upserted.v1": { source: "backoffice", fields: ["userId", "email", "status", "roles"] },
+  "backoffice.user.disabled.v1": { source: "backoffice", fields: ["userId"] },
+  "backoffice.rate.changed.v1": { source: "backoffice", fields: ["rateType", "amount", "currency", "effectiveFrom"] },
+  "backoffice.location.upserted.v1": { source: "backoffice", fields: ["locationId", "siteId", "name", "capacity", "status"] }
+};
+
+// Lo mismo que valida POST /internal/v1/events: 400 EVENT_SCHEMA_INVALID o 403 EVENT_SOURCE_MISMATCH.
+export function validateEvent(envelope: { eventType: string; source: string; data: Record<string, unknown> }) {
+  const entry = EVENT_CATALOG[envelope.eventType];
+  if (!entry) return `400 EVENT_SCHEMA_INVALID: ${envelope.eventType} no esta en el catalogo`;
+  if (entry.source !== envelope.source) return "403 EVENT_SOURCE_MISMATCH";
+  const missing = entry.fields.filter((field) => envelope.data[field] === undefined || envelope.data[field] === null);
+  return missing.length ? `400 EVENT_SCHEMA_INVALID: faltan ${missing.join(", ")}` : null;
+}
 const TOKEN_TTL_SECONDS = 8 * 60 * 60;
 
 let keys: { privateKey: KeyLike; jwk: JWK } | null = null;
@@ -80,7 +104,8 @@ export async function serviceToken(clientId: string, clientSecret: string) {
     throw new HttpError(401, "AUTH_INVALID_CREDENTIALS", "Credenciales de servicio invalidas");
   }
   const service = clientId.replace(/-service$/, "");
-  const accessToken = await sign({ service, scopes: [] }, `service:${service}`);
+  // Mismos claims que el token de servicio del CORE real (verificado el 04/11 con dining-service).
+  const accessToken = await sign({ service, clientId, permissions: [...SERVICE_PERMISSIONS], roles: [] }, `service:${service}`);
   return { accessToken, expiresIn: TOKEN_TTL_SECONDS, tokenType: "Bearer" };
 }
 
@@ -183,7 +208,7 @@ export async function reverse(transactionId: string, reason: string, idempotency
   const original = await prisma.mockWalletTransaction.findUnique({ where: { id: transactionId } });
 
   if (!original || original.status !== "POSTED" || original.type === "REVERSAL") {
-    throw new HttpError(404, "TRANSACTION_NOT_FOUND", "Transaccion inexistente");
+    throw new HttpError(404, "WALLET_TRANSACTION_NOT_FOUND", "Transaccion inexistente");
   }
 
   if (original.reversedById) {
