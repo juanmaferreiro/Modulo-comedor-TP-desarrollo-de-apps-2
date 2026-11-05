@@ -1,4 +1,4 @@
-import { config, DINING_RATE_TYPE } from "../../config";
+import { config, DINING_LOCATION_TYPE, DINING_RATE_TYPE } from "../../config";
 import { log } from "../../utils/context";
 import { BackofficeGateway, BackofficeSite, BackofficeUser } from "../types";
 import { backofficeRequest } from "./coreHttp";
@@ -8,7 +8,6 @@ import { backofficeRequest } from "./coreHttp";
 // Esquemas: openapi.yaml de Backoffice (User, Site, Location, Rate).
 
 const PAGE_LIMIT = "100";
-const DINING_LOCATION_TYPE = "COMEDOR";
 
 function items(body: any): any[] {
   if (Array.isArray(body)) return body;

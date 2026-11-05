@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { DINING_RATE_TYPE } from "../config";
+import { DINING_LOCATION_TYPE, DINING_RATE_TYPE } from "../config";
 import { prisma } from "../lib/prisma";
 import { EventEnvelopeInput } from "../schemas";
 import { log } from "../utils/context";
@@ -31,12 +31,15 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
       return "PROCESSED";
 
     case "backoffice.location.upserted.v1":
-      // data: {locationId, siteId, name, capacity, status}. No dice si es un comedor ni trae el
-      // nombre de la sede: se actualiza el cupo del comedor ya conocido y las sedes se releen por REST.
+      // data: {locationId, siteId, name, capacity, status} y `type` opcional (Backoffice lo suma
+      // cuando CORE lo acepte en el catalogo). Sin type no se sabe si es un comedor: se actualiza el
+      // cupo del comedor ya conocido. El nombre de la sede no viene: las sedes se releen por REST.
       // El status es del espacio, no de la sede: no se copia.
+      if (data.type !== undefined && data.type !== DINING_LOCATION_TYPE) return "IGNORED";
+
       await tx.siteProjection.updateMany({
-        where: { diningLocationId: String(data.locationId) },
-        data: { capacity: data.capacity ?? null }
+        where: data.type === DINING_LOCATION_TYPE ? { id: String(data.siteId) } : { diningLocationId: String(data.locationId) },
+        data: { diningLocationId: String(data.locationId), capacity: data.capacity ?? null }
       });
       return "PROCESSED";
 

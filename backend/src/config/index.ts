@@ -37,7 +37,7 @@ export const config = {
 
   // Backoffice se consulta directo (no por el gateway) con el token de servicio de CORE, en sus
   // lecturas internas BO1 (openapi-internas.yaml). Piden el permiso backoffice:read.
-  // locations y rates todavia no estan publicadas en BO1: Backoffice las tiene pendientes.
+  // locations y rates las confirmo Backoffice (05/11), con los mismos filtros que las del portal.
   backoffice: {
     url: process.env.BACKOFFICE_URL ?? "https://backend-production-e464.up.railway.app",
     userPath: process.env.BACKOFFICE_USER_PATH ?? "/internal/v1/users/{userId}",
@@ -74,6 +74,8 @@ export const WALLET_CONCEPTS = {
 
 export const CURRENCY = "ARS";
 export const DINING_RATE_TYPE = "DINING_RESERVATION";
+// Tipo de espacio (LocationType de Backoffice) que es un comedor.
+export const DINING_LOCATION_TYPE = "COMEDOR";
 // El comedor lo administra el rol OPERATIONS_ADMIN de CORE. Se autoriza por su permiso
 // (CORE pide leer `permissions` del JWT, no los roles).
 export const DINING_ADMIN_ROLE = "OPERATIONS_ADMIN";

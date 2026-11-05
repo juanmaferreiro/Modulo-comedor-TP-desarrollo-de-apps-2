@@ -45,9 +45,11 @@ Hola! ¿Nos pasan las credenciales de los usuarios de prueba STUDENT y TEACHER? 
 
 ## Para Backoffice
 
-1. **Token del CORE real:** hoy `GET /internal/v1/sites` responde 401 con nuestro token de servicio del CORE de Railway. ¿Cuándo pasan a validar contra su JWKS?
-2. **Rutas pendientes:** necesitamos `GET /internal/v1/locations?type=COMEDOR` y `GET /internal/v1/rates?rateType=DINING_RESERVATION`. ¿Las publican?
-3. **Tipo de espacio en el evento:** ¿pueden agregar `type` como campo opcional en `backoffice.location.upserted.v1`, para saber si el espacio es un comedor?
+1. **Token del CORE real:** hoy (05/11) `GET /internal/v1/sites`, `/locations` y `/rates` responden `401 UNAUTHORIZED` ("Falta un token válido de CORE") con nuestro token de servicio del CORE de Railway (`iss = https://core-api-production-e458.up.railway.app`, `sub = service:dining`). No es por el permiso `backoffice:read`, que dijeron que queda apagado: el token no pasa la validación. ¿Están validando contra el JWKS de ese CORE?
+
+Ya respondido:
+- `GET /internal/v1/locations?type=COMEDOR` y `GET /internal/v1/rates?rateType=DINING_RESERVATION`: las publican y avisan. Ya las usamos.
+- `type` opcional en `backoffice.location.upserted.v1`: lo agregan cuando CORE lo acepte en el catálogo (card #86). Ya lo leemos si viene.
 
 ---
 
