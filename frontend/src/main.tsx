@@ -187,22 +187,26 @@ function App() {
       .catch(() => setDemoInfo(null));
   }, [accessMode]);
 
+  async function signIn(mode: AccessMode, userEmail: string, userPassword: string) {
+    setAuthError("");
+    try {
+      const user = await login(mode, userEmail, userPassword);
+      setSessionUser(user);
+      setView("menu");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "No se pudo ingresar");
+    }
+  }
+
   async function submitAuth(event: React.FormEvent) {
     event.preventDefault();
-    setAuthError("");
 
     if (!email.endsWith("@uade.edu.ar")) {
       setAuthError("Usá tu mail institucional @uade.edu.ar.");
       return;
     }
 
-    try {
-      const user = await login(accessMode, email, password);
-      setSessionUser(user);
-      setView("menu");
-    } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "No se pudo ingresar");
-    }
+    await signIn(accessMode, email, password);
   }
 
   async function loadWallet() {
@@ -497,11 +501,11 @@ function App() {
             </form>
             {accessMode === "demo" && (
               <div className="demo-users">
-                <p>{demoInfo ? "Usuarios preseteados (simulan identidades de Backoffice)" : "La API demo no responde. Levantala con npm run dev:demo."}</p>
+                <p>{demoInfo ? "Entrar directo como (usuarios preseteados que simulan identidades de Backoffice)" : "La API demo no responde. Levantala con npm run dev:demo."}</p>
                 <div>
                   {demoInfo?.users.map((demo) => (
-                    <button key={demo.email} type="button" onClick={() => { setEmail(demo.email); setPassword(demoInfo.password); setAuthError(""); }}>
-                      <span>{demo.fullName.slice(0, 1)}</span>{roleLabel(demo.roles)}
+                    <button key={demo.email} type="button" onClick={() => signIn("demo", demo.email, demoInfo.password)}>
+                      <span>{demo.fullName.slice(0, 1)}</span>Entrar como {roleLabel(demo.roles).toLowerCase()}
                     </button>
                   ))}
                 </div>

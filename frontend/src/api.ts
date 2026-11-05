@@ -11,7 +11,7 @@ export const ACCESS: Record<AccessMode, { label: string; description: string; ba
   core: {
     label: "UADEnet integrado",
     description: "Ingresá con tu cuenta institucional. Login, saldo, sedes y tarifas vienen de CORE y Backoffice.",
-    baseUrl: import.meta.env.VITE_CORE_GATEWAY_URL ?? "http://localhost:8080"
+    baseUrl: import.meta.env.VITE_CORE_GATEWAY_URL ?? "https://core-api-production-e458.up.railway.app"
   },
   demo: {
     label: "Demo",
