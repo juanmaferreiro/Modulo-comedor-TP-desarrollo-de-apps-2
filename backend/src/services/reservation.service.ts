@@ -194,11 +194,13 @@ export async function cancelReservation(userId: string, reservationId: string) {
       include: { slot: true }
     });
 
+    // reason es opcional: con USER, CORE no le manda aviso al alumno (cancelo el mismo).
     await enqueue(tx, DINING_EVENTS.reservationCancelled, `reservation/${updated.id}`, {
       reservationId: updated.id,
       userId: updated.userId,
       slotAt: slotInstant(updated.slot.date, updated.slot.startTime),
-      cancelledAt: updated.cancelledAt!.toISOString()
+      cancelledAt: updated.cancelledAt!.toISOString(),
+      reason: "USER"
     });
 
     return updated;
@@ -276,11 +278,13 @@ async function expireReservation(reservation: ReservationWithSlot) {
 
     if (count === 0) return false;
 
+    // Con reason NO_SHOW, CORE le avisa al alumno que se cancelo por ausencia y que no se reintegra.
     await enqueue(tx, DINING_EVENTS.reservationCancelled, `reservation/${reservation.id}`, {
       reservationId: reservation.id,
       userId: reservation.userId,
       slotAt: slotInstant(reservation.slot.date, reservation.slot.startTime),
-      cancelledAt: cancelledAt.toISOString()
+      cancelledAt: cancelledAt.toISOString(),
+      reason: "NO_SHOW"
     }, cancelledAt);
 
     log.info("Reserva cancelada por ausencia", { reservationId: reservation.id });

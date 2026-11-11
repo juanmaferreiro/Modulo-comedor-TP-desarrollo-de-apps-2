@@ -193,16 +193,18 @@ El gateway de CORE reescribe `/api/v1/dining/*` a `/api/v1/*`, por eso la API re
 | Publica | `data` |
 |---|---|
 | `dining.reservation.created.v1` | `reservationId, userId, siteId, slotAt, amount, currency` |
-| `dining.reservation.cancelled.v1` | `reservationId, userId, slotAt, cancelledAt` |
+| `dining.reservation.cancelled.v1` | `reservationId, userId, slotAt, cancelledAt` (+ opcional `reason`: `USER` o `NO_SHOW`) |
 | `dining.attendance.recorded.v1` | `reservationId, userId, attendedAt` (+ opcionales `siteId, refundAmount, currency`) |
-| `dining.purchase.completed.v1` | `purchaseId, userId, siteId, total, currency, completedAt` |
+| `dining.purchase.completed.v1` | `purchaseId, userId, siteId, total, currency` (+ opcional `items`) |
 
 Consume: `backoffice.rate.changed.v1`, `backoffice.location.upserted.v1`, `backoffice.user.upserted.v1`, `backoffice.user.disabled.v1`. El evento avisa y el dato se vuelve a leer por REST de Backoffice.
+
+Con `reason: "NO_SHOW"`, CORE le manda al alumno una notificación de que la reserva se canceló por ausencia y que el cobro no se reintegra. Con `USER` no hay aviso.
 
 ## Reglas de negocio
 
 - El costo de la reserva lo define Backoffice, se muestra antes de reservar y queda fijado en la reserva.
-- Al reservar se debita `DINING_RESERVATION` con `externalReference=reservation/{id}` e `Idempotency-Key` propia.
+- Al reservar se debita `DINING_RESERVATION` con `externalReference=reservation/{id}` e `Idempotency-Key` propia. Las compras se debitan con `DINING_PURCHASE`.
 - Al registrar la asistencia se revierte el débito sin `amount` (el total exacto). `ALREADY_REVERSED` cuenta como éxito; si CORE no responde, el reintegro se reintenta.
 - Tolerancia de 10 minutos desde el inicio del turno para registrar la asistencia. Si vence, la reserva se cancela (`NO_SHOW`), libera el cupo y no se reintegra.
 - Máximo 2 reservas activas por persona en un mismo turno; sin cupo o fuera de la ventana de hoy a 3 días no se puede reservar.

@@ -65,8 +65,8 @@ export const config = {
   }
 } as const;
 
-// Concepts del catalogo de CORE (§7.1). DINING_PURCHASE no figura en el catalogo v1:
-// hay que pedirle a CORE que lo agregue (o acordar otro concept) antes de integrar.
+// Concepts del catalogo de CORE (§7.1). CORE agrego DINING_PURCHASE (11/11) para las compras;
+// las reservas siguen con DINING_RESERVATION, asi Analitica las separa.
 export const WALLET_CONCEPTS = {
   reservation: "DINING_RESERVATION",
   purchase: process.env.DINING_PURCHASE_CONCEPT ?? "DINING_PURCHASE"

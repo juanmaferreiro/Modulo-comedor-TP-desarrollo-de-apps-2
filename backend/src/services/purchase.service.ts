@@ -79,6 +79,8 @@ export async function createPurchase(user: AuthUser, data: PurchasePayload) {
   }
 
   // En la misma transaccion que la compra confirmada se encola el evento (outbox).
+  // Catalogo de CORE: purchaseId, userId, siteId, total y currency obligatorios; items opcional.
+  // El momento de la compra viaja en occurredAt del envelope.
   const completed = await prisma.$transaction(async (tx) => {
     const updated = await tx.purchase.update({
       where: { id: purchase.id },
@@ -92,7 +94,13 @@ export async function createPurchase(user: AuthUser, data: PurchasePayload) {
       siteId: updated.siteId,
       total: toAmount(updated.totalCents),
       currency: updated.currency,
-      completedAt: new Date().toISOString()
+      items: updated.items.map((item) => ({
+        menuItemId: item.menuItemId,
+        name: item.menuItem.name,
+        quantity: item.quantity,
+        unitPrice: toAmount(item.unitPriceCents),
+        subtotal: toAmount(item.subtotalCents)
+      }))
     });
 
     return updated;

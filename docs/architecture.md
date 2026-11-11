@@ -53,9 +53,9 @@ Las proyecciones permiten seguir operando si Backoffice no responde. Se refresca
 
 **Publicados** (outbox; el worker los envia con `Idempotency-Key = eventId`):
 - `dining.reservation.created.v1`
-- `dining.reservation.cancelled.v1`
+- `dining.reservation.cancelled.v1` (con `reason` opcional: `USER` o `NO_SHOW`; con `NO_SHOW`, CORE le avisa al alumno)
 - `dining.attendance.recorded.v1` (con `siteId`, `refundAmount` y `currency` opcionales)
-- `dining.purchase.completed.v1` (pedido de alta en el catalogo, para la facturacion por sede de Analitica)
+- `dining.purchase.completed.v1` (con `items` opcional; para la facturacion por sede de Analitica)
 
 **Consumidos** (inbox; el `eventId` y el efecto se guardan en la misma transaccion):
 - `backoffice.rate.changed.v1`

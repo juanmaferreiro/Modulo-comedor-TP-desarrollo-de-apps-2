@@ -19,8 +19,8 @@ export const EVENT_CATALOG: Record<string, { source: string; fields: string[] }>
   "dining.reservation.created.v1": { source: "dining", fields: ["reservationId", "userId", "siteId", "slotAt", "amount", "currency"] },
   "dining.reservation.cancelled.v1": { source: "dining", fields: ["reservationId", "userId", "slotAt", "cancelledAt"] },
   "dining.attendance.recorded.v1": { source: "dining", fields: ["reservationId", "userId", "attendedAt"] },
-  // Pedido de alta en el catalogo (todavia no esta en CORE_INTEGRACION §11).
-  "dining.purchase.completed.v1": { source: "dining", fields: ["purchaseId", "userId", "siteId", "total", "currency", "completedAt"] },
+  // Alta confirmada por CORE (11/11). items es opcional.
+  "dining.purchase.completed.v1": { source: "dining", fields: ["purchaseId", "userId", "siteId", "total", "currency"] },
   "backoffice.user.upserted.v1": { source: "backoffice", fields: ["userId", "email", "status", "roles"] },
   "backoffice.user.disabled.v1": { source: "backoffice", fields: ["userId"] },
   "backoffice.rate.changed.v1": { source: "backoffice", fields: ["rateType", "amount", "currency", "effectiveFrom"] },
