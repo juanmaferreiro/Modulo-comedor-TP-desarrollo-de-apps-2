@@ -51,6 +51,10 @@ diningRouter.patch("/admin/slots/:id/status", admin, slotController.setStatus);
 
 diningRouter.get("/admin/reservations", admin, reservationController.listByDay);
 diningRouter.post("/admin/attendance", admin, reservationController.registerAttendance);
+// Retiro de pedidos con codigo en la sede de la compra.
+diningRouter.get("/admin/purchases", admin, purchaseController.listForPickup);
+diningRouter.get("/admin/purchases/by-code", admin, purchaseController.findByCode);
+diningRouter.post("/admin/purchases/:id/pickup", admin, purchaseController.registerPickup);
 diningRouter.get("/admin/dashboard", admin, dashboardController.get);
 diningRouter.get("/admin/events/outbox", admin, messagingController.listOutbox);
 diningRouter.get("/admin/events/inbox", admin, messagingController.listInbox);
@@ -66,6 +70,8 @@ internalRouter.get("/reservations", requireService, messagingController.userCale
 internalRouter.get("/reservations/:id", requireService, messagingController.reservationById);
 internalRouter.get("/purchases/:id", requireService, messagingController.purchaseById);
 internalRouter.get("/reports/billing", requireService, messagingController.billing);
+internalRouter.get("/reports/billing/daily", requireService, messagingController.billingDaily);
+internalRouter.get("/reports/billing/transactions", requireService, messagingController.billingTransactions);
 
 // ---------------------------------------------------------------------------
 // Health checks (contrato §6)

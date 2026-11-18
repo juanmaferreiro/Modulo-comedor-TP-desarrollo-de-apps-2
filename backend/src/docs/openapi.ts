@@ -17,6 +17,11 @@ const pagination = [
   { name: "cursor", in: "query", schema: { type: "string" } },
   { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 100, default: 20 } }
 ];
+const reportParams = [
+  { name: "from", in: "query", required: true, schema: { type: "string", format: "date" }, description: "Primer dia (hora de Argentina), inclusive" },
+  { name: "to", in: "query", required: true, schema: { type: "string", format: "date" }, description: "Ultimo dia (hora de Argentina), inclusive. Maximo 366 dias" },
+  { name: "siteId", in: "query", schema: { type: "string", format: "uuid" }, description: "Opcional: solo una sede" }
+];
 const commonErrors = { 401: problem("Token ausente, vencido o invalido"), 403: problem("Sin permiso") };
 const user = { security: [{ userToken: [] }] };
 const service = { security: [{ serviceToken: [] }] };
@@ -48,7 +53,8 @@ const diningPaths = {
       201: ok("Compra completada", { type: "object", properties: { purchase: ref("Purchase"), remainingBalance: ref("Money") } }),
       400: problem("VALIDATION_ERROR"),
       404: problem("DINING_PRODUCT_NOT_FOUND"),
-      422: problem("WALLET_INSUFFICIENT_FUNDS")
+      409: problem("DINING_OUT_OF_STOCK (no alcanza el stock de un producto)"),
+      422: problem("WALLET_INSUFFICIENT_FUNDS | DINING_MIXED_MENU_DATES | DINING_OUTSIDE_BOOKING_WINDOW")
     }, {
       requestBody: {
         required: true,
@@ -90,6 +96,20 @@ const diningPaths = {
       requestBody: { content: json({ type: "object", properties: { reservationId: { type: "string", format: "uuid" } } }) }
     })
   },
+  "/admin/purchases": { get: op("Admin", "Pedidos a retirar en una sede para el dia del menu", { 200: ok("Pedidos", listOf("Purchase")) }, { parameters: siteDate }) },
+  "/admin/purchases/by-code": {
+    get: op("Admin", "Buscar un pedido por su codigo de retiro", { 200: ok("Pedido", { type: "object", properties: { purchase: ref("Purchase") } }), 404: problem("DINING_PICKUP_NOT_FOUND"), 422: problem("DINING_PICKUP_WRONG_SITE (se compro en otra sede)") }, {
+      parameters: [{ name: "siteId", in: "query", required: true, schema: { type: "string", format: "uuid" } }, { name: "code", in: "query", required: true, schema: { type: "string", pattern: "^\\d{6}$" } }]
+    })
+  },
+  "/admin/purchases/{id}/pickup": {
+    post: op("Admin", "Registrar el retiro de un pedido en la sede de la compra", {
+      200: ok("Retirado", { type: "object", properties: { purchase: ref("Purchase") } }),
+      404: problem("DINING_PICKUP_NOT_FOUND"),
+      409: problem("DINING_PURCHASE_ALREADY_PICKED_UP"),
+      422: problem("DINING_PICKUP_WRONG_SITE | DINING_PICKUP_NOT_YET")
+    }, { parameters: [uuidParam("id")], requestBody: { content: json({ type: "object", required: ["siteId"], properties: { siteId: { type: "string", format: "uuid" } } }) } })
+  },
   "/admin/dashboard": { get: op("Admin", "Metricas del dia", { 200: ok("Metricas", { type: "object" }) }, { parameters: siteDate }) },
   "/admin/events/outbox": { get: op("Admin", "Eventos publicados por el Comedor (outbox)", { 200: ok("Eventos", { type: "object" }) }, { parameters: pagination }) },
   "/admin/events/inbox": { get: op("Admin", "Eventos consumidos de otros modulos (inbox)", { 200: ok("Eventos", { type: "object" }) }, { parameters: pagination }) }
@@ -115,7 +135,13 @@ Object.assign(paths, {
     get: { tags: ["Integracion"], summary: "Compra por id (para releerla despues de dining.purchase.completed.v1)", ...service, parameters: [uuidParam("id")], responses: { 200: ok("Compra", { type: "object", properties: { purchase: ref("Purchase") } }), 404: problem("Compra inexistente"), ...commonErrors } }
   },
   "/internal/v1/reports/billing": {
-    get: { tags: ["Integracion"], summary: "Facturacion del comedor por sede (Analitica)", ...service, parameters: [{ name: "from", in: "query", required: true, schema: { type: "string", format: "date" } }, { name: "to", in: "query", required: true, schema: { type: "string", format: "date" } }], responses: { 200: ok("Facturacion", { type: "object" }), ...commonErrors } }
+    get: { tags: ["Analitica"], summary: "Facturacion del comedor por sede", ...service, parameters: reportParams, responses: { 200: ok("Facturacion por sede", { type: "object", properties: { range: { type: "object" }, currency: { type: "string" }, sites: { type: "array", items: { allOf: [{ type: "object", properties: { siteId: { type: "string" }, siteName: { type: "string", nullable: true } } }, ref("BillingTotals")] } }, totals: ref("BillingTotals") } }), 400: problem("VALIDATION_ERROR"), ...commonErrors } }
+  },
+  "/internal/v1/reports/billing/daily": {
+    get: { tags: ["Analitica"], summary: "Facturacion total por dia (todos los dias del rango)", ...service, parameters: reportParams, responses: { 200: ok("Facturacion por dia", { type: "object", properties: { range: { type: "object" }, siteId: { type: "string", nullable: true }, currency: { type: "string" }, days: { type: "array", items: { allOf: [{ type: "object", properties: { date: { type: "string", format: "date" } } }, ref("BillingTotals")] } }, totals: ref("BillingTotals") } }), 400: problem("VALIDATION_ERROR"), ...commonErrors } }
+  },
+  "/internal/v1/reports/billing/transactions": {
+    get: { tags: ["Analitica"], summary: "Todos los movimientos de dinero del comedor (la suma de signedAmount da la facturacion)", ...service, parameters: [...reportParams, { name: "kind", in: "query", schema: { type: "string", enum: ["PURCHASE", "RESERVATION_CHARGE", "RESERVATION_REFUND"] } }, ...pagination], responses: { 200: ok("Movimientos", listOf("BillingTransaction")), 400: problem("VALIDATION_ERROR"), ...commonErrors } }
   },
   "/internal/v1/webhooks/core-events": {
     get: { tags: ["Integracion"], summary: "Verificacion de suscripcion (devuelve challenge)", parameters: [{ name: "challenge", in: "query", schema: { type: "string" } }], responses: { 200: { description: "challenge" } } },
@@ -160,14 +186,16 @@ export const openApiDocument = {
       Site: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, address: { type: "string" }, diningLocationId: { type: "string", nullable: true }, status: { type: "string" } } },
       Rate: { type: "object", properties: { rateType: { type: "string", example: "DINING_RESERVATION" }, amount: { type: "string" }, currency: { type: "string" }, effectiveFrom: { type: "string", format: "date-time" }, source: { type: "string", example: "backoffice" } } },
       Profile: { type: "object", properties: { id: { type: "string", format: "uuid" }, email: { type: "string" }, firstName: { type: "string" }, lastName: { type: "string" }, fullName: { type: "string" }, legajo: { type: "string" }, career: { type: "string" }, roles: { type: "array", items: { type: "string" } }, status: { type: "string" } } },
-      MenuItem: { type: "object", properties: { id: { type: "string", format: "uuid" }, menuId: { type: "string" }, name: { type: "string" }, description: { type: "string" }, category: { type: "string", enum: ["MAIN", "DRINK", "DESSERT", "SNACK"] }, price: money, imageUrl: { type: "string" }, available: { type: "boolean" } } },
-      MenuItemInput: { type: "object", required: ["name", "description", "category", "price"], properties: { name: { type: "string" }, description: { type: "string" }, category: { type: "string", enum: ["MAIN", "DRINK", "DESSERT", "SNACK"] }, price: { type: "string", example: "4200.00" }, imageUrl: { type: "string" }, available: { type: "boolean" } } },
+      MenuItem: { type: "object", properties: { id: { type: "string", format: "uuid" }, menuId: { type: "string" }, name: { type: "string" }, description: { type: "string" }, category: { type: "string", enum: ["MAIN", "DRINK", "DESSERT", "SNACK"] }, price: money, imageUrl: { type: "string" }, available: { type: "boolean" }, stock: { type: "integer", description: "Unidades que quedan" }, soldOut: { type: "boolean", description: "true si stock es 0" } } },
+      MenuItemInput: { type: "object", required: ["name", "description", "category", "price"], properties: { name: { type: "string" }, description: { type: "string" }, category: { type: "string", enum: ["MAIN", "DRINK", "DESSERT", "SNACK"] }, price: { type: "string", example: "4200.00" }, imageUrl: { type: "string" }, available: { type: "boolean" }, stock: { type: "integer", minimum: 0, maximum: 10000, description: "Si se omite: 0 al crear, sin cambios al modificar" } } },
       Menu: { type: "object", properties: { id: { type: "string", format: "uuid" }, siteId: { type: "string" }, date: { type: "string", format: "date" }, title: { type: "string" }, active: { type: "boolean" }, items: { type: "array", items: ref("MenuItem") } } },
       MenuInput: { type: "object", required: ["siteId", "date", "title"], properties: { siteId: { type: "string", format: "uuid" }, date: { type: "string", format: "date" }, title: { type: "string" }, active: { type: "boolean" } } },
       Slot: { type: "object", properties: { id: { type: "string", format: "uuid" }, siteId: { type: "string" }, date: { type: "string", format: "date" }, startTime: { type: "string" }, endTime: { type: "string" }, startAt: { type: "string", format: "date-time" }, endAt: { type: "string", format: "date-time" }, capacity: { type: "integer" }, active: { type: "boolean" }, reservedCount: { type: "integer" }, availableSeats: { type: "integer" }, reservationCost: money } },
       SlotInput: { type: "object", required: ["siteId", "date", "startTime", "endTime", "capacity"], properties: { siteId: { type: "string", format: "uuid" }, date: { type: "string", format: "date" }, startTime: { type: "string", example: "12:00" }, endTime: { type: "string", example: "12:45" }, capacity: { type: "integer", minimum: 1, maximum: 500 }, active: { type: "boolean" } } },
       Reservation: { type: "object", properties: { id: { type: "string", format: "uuid" }, userId: { type: "string" }, slotId: { type: "string" }, siteId: { type: "string" }, checkInCode: { type: "string" }, status: { type: "string", enum: ["RESERVED", "ATTENDED", "CANCELLED"] }, cost: money, transactionId: { type: "string" }, refundStatus: { type: "string", enum: ["NONE", "PENDING", "DONE"] }, slot: ref("Slot") } },
-      Purchase: { type: "object", properties: { id: { type: "string", format: "uuid" }, siteId: { type: "string" }, status: { type: "string" }, total: money, transactionId: { type: "string" }, createdAt: { type: "string", format: "date-time" }, items: { type: "array", items: { type: "object" } } } },
+      Purchase: { type: "object", properties: { id: { type: "string", format: "uuid" }, siteId: { type: "string" }, status: { type: "string" }, total: money, transactionId: { type: "string" }, createdAt: { type: "string", format: "date-time" }, pickup: { type: "object", nullable: true, properties: { code: { type: "string", description: "Codigo de retiro (solo para el comprador y el admin)" }, date: { type: "string", format: "date", description: "Dia del menu: se retira desde ese dia" }, status: { type: "string", enum: ["PENDING", "PICKED_UP"] }, pickedUpAt: { type: "string", format: "date-time", nullable: true } } }, items: { type: "array", items: { type: "object" } } } },
+      BillingTotals: { type: "object", properties: { purchasesCount: { type: "integer" }, purchasesTotal: { type: "string", example: "12500.00" }, reservationsChargedCount: { type: "integer" }, reservationsCharged: { type: "string" }, refundsCount: { type: "integer" }, reservationsRefunded: { type: "string" }, total: { type: "string", description: "purchasesTotal + reservationsCharged - reservationsRefunded" } } },
+      BillingTransaction: { type: "object", properties: { movementId: { type: "string", example: "PURCHASE:7b1e..." }, kind: { type: "string", enum: ["PURCHASE", "RESERVATION_CHARGE", "RESERVATION_REFUND"] }, concept: { type: "string", enum: ["DINING_PURCHASE", "DINING_RESERVATION"] }, direction: { type: "string", enum: ["DEBIT", "CREDIT"] }, amount: { type: "string", example: "1500.00" }, signedAmount: { type: "string", example: "-1500.00" }, currency: { type: "string" }, occurredAt: { type: "string", format: "date-time" }, date: { type: "string", format: "date" }, siteId: { type: "string" }, siteName: { type: "string", nullable: true }, userId: { type: "string" }, referenceType: { type: "string", enum: ["purchase", "reservation"] }, referenceId: { type: "string", format: "uuid" }, coreTransactionId: { type: "string", nullable: true } } },
       CalendarEntry: { type: "object", properties: { id: { type: "string" }, type: { type: "string", example: "DINING_RESERVATION" }, title: { type: "string" }, siteId: { type: "string" }, startAt: { type: "string", format: "date-time" }, endAt: { type: "string", format: "date-time" }, status: { type: "string" } } },
       EventEnvelope: { type: "object", properties: { specVersion: { type: "string" }, eventId: { type: "string", format: "uuid" }, eventType: { type: "string" }, source: { type: "string" }, occurredAt: { type: "string", format: "date-time" }, subject: { type: "string" }, correlationId: { type: "string" }, causationId: { type: "string", nullable: true }, data: { type: "object" } } }
     }

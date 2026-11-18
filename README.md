@@ -178,12 +178,15 @@ El gateway de CORE reescribe `/api/v1/dining/*` a `/api/v1/*`, por eso la API re
 - `POST /purchases`, `GET /purchases/me`
 - `GET /calendar/me` (turnos para el calendario de los portales)
 
-**Admin comedor** (permiso `dining:manage`, rol `OPERATIONS_ADMIN`): `/admin/menus`, `/admin/menu-items`, `/admin/slots`, `/admin/reservations`, `/admin/attendance`, `/admin/dashboard`, `/admin/events/outbox`, `/admin/events/inbox`
+**Admin comedor** (permiso `dining:manage`, rol `OPERATIONS_ADMIN`): `/admin/menus`, `/admin/menu-items`, `/admin/slots`, `/admin/reservations`, `/admin/attendance`, `/admin/purchases` (retiro de pedidos con código), `/admin/dashboard`, `/admin/events/outbox`, `/admin/events/inbox`
 
 **Internos** (token de servicio de otro módulo)
 - `GET /internal/v1/reservations?userId&from&to` y `GET /internal/v1/reservations/:id`
 - `GET /internal/v1/purchases/:id`
-- `GET /internal/v1/reports/billing?from&to` (facturación por sede, para Analítica)
+- Para Analítica (detalle en [docs/analitica-facturacion.md](docs/analitica-facturacion.md)):
+  - `GET /internal/v1/reports/billing/daily?from&to[&siteId]` (facturación total por día)
+  - `GET /internal/v1/reports/billing/transactions?from&to[&siteId&kind&cursor&limit]` (todos los movimientos)
+  - `GET /internal/v1/reports/billing?from&to[&siteId]` (facturación por sede)
 - `GET|POST /internal/v1/webhooks/core-events` (recepción de eventos de CORE)
 
 **Health:** `GET /health/live`, `GET /health/ready`

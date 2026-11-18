@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ITEM_PRICE_CENTS, MAX_ITEM_QUANTITY, MAX_SLOT_CAPACITY } from "../config";
+import { MAX_ITEM_PRICE_CENTS, MAX_ITEM_QUANTITY, MAX_ITEM_STOCK, MAX_SLOT_CAPACITY } from "../config";
 import { isWithinBookingWindow, outsideWindowMessage, parseDate } from "../utils/dates";
 import { HttpError } from "../utils/http";
 import { AMOUNT_PATTERN, parseAmount, toAmount } from "../utils/money";
@@ -64,13 +64,28 @@ export const menuPayload = z.object({
   active: z.boolean().optional()
 });
 
+// Imagen de un plato: foto incluida en el frontend (/images/x.jpg), link http(s) o un archivo subido,
+// que el portal achica y manda como data URL (solo formatos raster; SVG queda afuera).
+const IMAGE_PATTERN = /^(\/images\/[\w.-]+|https?:\/\/\S+|data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+)$/i;
+const MAX_IMAGE_LENGTH = 400_000;
+
+const imageUrl = z.string()
+  .max(MAX_IMAGE_LENGTH, message("La imagen es demasiado grande"))
+  .refine((value) => value === "" || IMAGE_PATTERN.test(value), message("La imagen tiene que ser un link http(s) o un archivo png, jpg, webp o gif"));
+
 export const menuItemPayload = z.object({
-  name: z.string().min(2),
-  description: z.string().min(2),
+  name: z.string().min(2, message("El nombre del plato tiene que tener al menos 2 letras")),
+  description: z.string().min(2, message("Completá la descripción del plato (al menos 2 letras)")),
   category: z.enum(["MAIN", "DRINK", "DESSERT", "SNACK"]),
   price,
-  imageUrl: z.string().optional(),
-  available: z.boolean().optional()
+  imageUrl: imageUrl.optional(),
+  available: z.boolean().optional(),
+  // Unidades disponibles para vender (0 = agotado). Si no se manda: 0 al crear y sin cambios al modificar.
+  stock: z.number()
+    .int(message("El stock debe ser un numero entero"))
+    .min(0, message("El stock no puede ser negativo"))
+    .max(MAX_ITEM_STOCK, message(`El stock no puede superar ${MAX_ITEM_STOCK} unidades`))
+    .optional()
 });
 
 export const createMenuPayload = menuPayload.extend({ items: z.array(menuItemPayload).optional() });
@@ -90,6 +105,29 @@ export const slotPayload = z.object({
 export const activeStatusSchema = z.object({ active: z.boolean() });
 export const availableStatusSchema = z.object({ available: z.boolean() });
 export const attendanceSchema = z.object({ reservationId: uuid });
+// El retiro se confirma desde la sede donde esta el admin: tiene que ser la de la compra.
+export const pickupSchema = z.object({ siteId: uuid });
+export const pickupCodeQuery = z.object({
+  siteId: uuid,
+  code: z.string().regex(/^\d{6}$/, message("El codigo de retiro tiene 6 digitos"))
+});
+
+// Reportes de facturacion para Analitica: rango de fechas (dias de Argentina), maximo un año.
+const MAX_REPORT_DAYS = 366;
+const reportDate = z.string({ required_error: message("from y to son obligatorios, con formato YYYY-MM-DD") }).regex(/^\d{4}-\d{2}-\d{2}$/, message("from y to son obligatorios, con formato YYYY-MM-DD"))
+  .refine((value) => !Number.isNaN(parseDate(value).getTime()), message("from y to tienen que ser fechas validas"));
+
+export const reportQuery = z.object({
+  from: reportDate,
+  to: reportDate,
+  siteId: uuid.optional()
+}).refine((query) => query.from <= query.to, { message: message("from no puede ser posterior a to"), path: ["to"] })
+  .refine((query) => (parseDate(query.to).getTime() - parseDate(query.from).getTime()) / 86_400_000 < MAX_REPORT_DAYS,
+    { message: message(`El rango no puede superar ${MAX_REPORT_DAYS} dias`), path: ["to"] });
+
+export const transactionsQuery = reportQuery.and(z.object({
+  kind: z.enum(["PURCHASE", "RESERVATION_CHARGE", "RESERVATION_REFUND"]).optional()
+}));
 
 // Envelope de eventos entrantes (contrato CORE §9.1).
 export const eventEnvelopeSchema = z.object({

@@ -40,7 +40,7 @@ export const DEMO_USERS = [
     roles: ["STUDENT"],
     permissions: ["wallet:read:self", "wallet:credit:self", "dining:reserve"],
     status: "ACTIVE",
-    initialBalanceCents: 1_200_000,
+    initialBalanceCents: 50_000_000,
     initialConcept: "SCHOLARSHIP"
   },
   {
@@ -53,7 +53,7 @@ export const DEMO_USERS = [
     roles: ["TEACHER"],
     permissions: ["wallet:read:self", "wallet:credit:self", "dining:reserve"],
     status: "ACTIVE",
-    initialBalanceCents: 900_000,
+    initialBalanceCents: 50_000_000,
     initialConcept: "PAYROLL"
   },
   {
@@ -71,26 +71,27 @@ export const DEMO_USERS = [
   }
 ] as const;
 
+// stock: unidades disponibles por dia. Hay uno agotado y algunos con pocas unidades para mostrarlo en la demo.
 const monserratItems = [
-  { name: "Milanesa con pure", description: "Milanesa crocante con pure de papas", category: "MAIN", priceCents: 420000, imageUrl: "/images/milanesa.svg" },
-  { name: "Bowl de pollo teriyaki", description: "Arroz, pollo grillado, vegetales y salsa teriyaki", category: "MAIN", priceCents: 480000, imageUrl: "/images/bowl.svg" },
-  { name: "Pasta filetto", description: "Penne con salsa de tomate, albahaca y queso", category: "MAIN", priceCents: 390000, imageUrl: "/images/pasta.svg" },
-  { name: "Ensalada Caesar", description: "Lechuga, croutons, parmesano y aderezo Caesar", category: "MAIN", priceCents: 360000, imageUrl: "/images/ensalada.svg" },
-  { name: "Brownie", description: "Brownie humedo con nueces", category: "DESSERT", priceCents: 160000, imageUrl: "/images/brownie.svg" },
-  { name: "Limonada", description: "Limonada natural con menta", category: "DRINK", priceCents: 120000, imageUrl: "/images/limonada.svg" },
-  { name: "Agua mineral", description: "Botella 500ml", category: "DRINK", priceCents: 90000, imageUrl: "/images/agua.svg" },
-  { name: "Cafe frio", description: "Cafe frio con leche", category: "DRINK", priceCents: 140000, imageUrl: "/images/cafe-frio.svg" }
+  { name: "Milanesa con pure", description: "Milanesa crocante con pure de papas", category: "MAIN", priceCents: 420000, imageUrl: "/images/milanesa.jpg", stock: 25 },
+  { name: "Bowl de pollo teriyaki", description: "Arroz, pollo grillado, vegetales y salsa teriyaki", category: "MAIN", priceCents: 480000, imageUrl: "/images/bowl.jpg", stock: 20 },
+  { name: "Pasta filetto", description: "Penne con salsa de tomate, albahaca y queso", category: "MAIN", priceCents: 390000, imageUrl: "/images/pasta.jpg", stock: 15 },
+  { name: "Ensalada Caesar", description: "Lechuga, croutons, parmesano y aderezo Caesar", category: "MAIN", priceCents: 360000, imageUrl: "/images/ensalada.jpg", stock: 4 },
+  { name: "Brownie", description: "Brownie humedo con nueces", category: "DESSERT", priceCents: 160000, imageUrl: "/images/brownie.jpg", stock: 12 },
+  { name: "Limonada", description: "Limonada natural con menta", category: "DRINK", priceCents: 120000, imageUrl: "/images/limonada.jpg", stock: 30 },
+  { name: "Agua mineral", description: "Botella 500ml", category: "DRINK", priceCents: 90000, imageUrl: "/images/agua.jpg", stock: 40 },
+  { name: "Cafe frio", description: "Cafe frio con leche", category: "DRINK", priceCents: 140000, imageUrl: "/images/cafe-frio.jpg", stock: 0 }
 ];
 
 const belgranoItems = [
-  { name: "Tarta de verdura", description: "Porcion individual con ensalada fresca", category: "MAIN", priceCents: 310000, imageUrl: "/images/tarta.svg" },
-  { name: "Hamburguesa UADE", description: "Medallon de carne, cheddar y papas rusticas", category: "MAIN", priceCents: 520000, imageUrl: "/images/hamburguesa.svg" },
-  { name: "Wrap veggie", description: "Tortilla integral, vegetales grillados y queso", category: "MAIN", priceCents: 340000, imageUrl: "/images/wrap.svg" },
-  { name: "Wok de arroz", description: "Arroz salteado con vegetales y huevo", category: "MAIN", priceCents: 410000, imageUrl: "/images/wok.svg" },
-  { name: "Cheesecake", description: "Porcion individual con frutos rojos", category: "DESSERT", priceCents: 190000, imageUrl: "/images/cheesecake.svg" },
-  { name: "Cafe", description: "Cafe chico", category: "DRINK", priceCents: 80000, imageUrl: "/images/cafe.svg" },
-  { name: "Jugo de naranja", description: "Exprimido natural", category: "DRINK", priceCents: 150000, imageUrl: "/images/jugo.svg" },
-  { name: "Agua saborizada", description: "Agua sabor pomelo 500ml", category: "DRINK", priceCents: 110000, imageUrl: "/images/agua-saborizada.svg" }
+  { name: "Tarta de verdura", description: "Porcion individual con ensalada fresca", category: "MAIN", priceCents: 310000, imageUrl: "/images/tarta.jpg", stock: 18 },
+  { name: "Hamburguesa UADE", description: "Medallon de carne, cheddar y papas rusticas", category: "MAIN", priceCents: 520000, imageUrl: "/images/hamburguesa.jpg", stock: 20 },
+  { name: "Wrap veggie", description: "Tortilla integral, vegetales grillados y queso", category: "MAIN", priceCents: 340000, imageUrl: "/images/wrap.jpg", stock: 10 },
+  { name: "Wok de arroz", description: "Arroz salteado con vegetales y huevo", category: "MAIN", priceCents: 410000, imageUrl: "/images/wok.jpg", stock: 15 },
+  { name: "Cheesecake", description: "Porcion individual con frutos rojos", category: "DESSERT", priceCents: 190000, imageUrl: "/images/cheesecake.jpg", stock: 3 },
+  { name: "Cafe", description: "Cafe chico", category: "DRINK", priceCents: 80000, imageUrl: "/images/cafe.jpg", stock: 50 },
+  { name: "Jugo de naranja", description: "Exprimido natural", category: "DRINK", priceCents: 150000, imageUrl: "/images/jugo.jpg", stock: 0 },
+  { name: "Agua saborizada", description: "Agua sabor pomelo 500ml", category: "DRINK", priceCents: 110000, imageUrl: "/images/agua-saborizada.jpg", stock: 35 }
 ];
 
 // Catalogo propio del Comedor (no viene de otro modulo) que se precarga para la demo.

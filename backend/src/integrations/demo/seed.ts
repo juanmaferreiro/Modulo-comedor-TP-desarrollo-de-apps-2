@@ -32,6 +32,7 @@ export async function ensureDemoData() {
     await prisma.userProfileProjection.upsert({ where: { id: user.id }, create: { id: user.id, ...profile }, update: {} });
 
     // Saldo inicial "recibido" de CORE (beca, sueldo).
+    const initial = await prisma.mockWalletTransaction.findFirst({ where: { userId: user.id, externalReference: `demo-initial/${user.id}` } });
     if (!await prisma.mockWalletTransaction.findFirst({ where: { userId: user.id } })) {
       await postMovement({
         userId: user.id,
@@ -42,6 +43,20 @@ export async function ensureDemoData() {
         description: user.initialConcept === "PAYROLL" ? "Liquidacion de sueldo" : "Beca de comedor",
         externalReference: `demo-initial/${user.id}`
       });
+    } else if (initial && initial.amountCents < user.initialBalanceCents) {
+      // Bases demo creadas con el saldo inicial anterior (mas chico): se completa la diferencia una sola vez.
+      const topUpReference = `demo-topup/${user.id}`;
+      if (!await prisma.mockWalletTransaction.findFirst({ where: { externalReference: topUpReference } })) {
+        await postMovement({
+          userId: user.id,
+          type: "CREDIT",
+          amountCents: user.initialBalanceCents - initial.amountCents,
+          concept: user.initialConcept,
+          sourceModule: "backoffice",
+          description: user.initialConcept === "PAYROLL" ? "Refuerzo de sueldo" : "Refuerzo de beca de comedor",
+          externalReference: topUpReference
+        });
+      }
     }
   }
 

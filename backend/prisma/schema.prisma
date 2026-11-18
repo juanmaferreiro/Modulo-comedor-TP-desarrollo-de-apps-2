@@ -47,6 +47,8 @@ model MenuItem {
   priceCents    Int
   imageUrl      String         @default("")
   available     Boolean        @default(true)
+  // Unidades que quedan para vender. Baja con cada compra; en 0 el plato se muestra agotado.
+  stock         Int            @default(0)
   menu          Menu           @relation(fields: [menuId], references: [id])
   purchaseItems PurchaseItem[]
 }
@@ -88,6 +90,8 @@ model Attendance {
 }
 
 // status: PENDING_PAYMENT -> COMPLETED | PAYMENT_FAILED
+// Retiro: una compra COMPLETED se retira con pickupCode en su sede (siteId) desde el dia
+// del menu (pickupDate). Al retirarla se completan pickedUpAt y pickedUpByUserId.
 model Purchase {
   id                    String         @id @default(uuid())
   userId                String
@@ -98,11 +102,16 @@ model Purchase {
   paymentIdempotencyKey String
   transactionId         String?
   failureReason         String?
+  pickupCode            String?        @unique
+  pickupDate            DateTime?
+  pickedUpAt            DateTime?
+  pickedUpByUserId      String?
   createdAt             DateTime       @default(now())
   items                 PurchaseItem[]
 
   @@index([userId])
   @@index([siteId])
+  @@index([siteId, pickupDate])
 }
 
 model PurchaseItem {

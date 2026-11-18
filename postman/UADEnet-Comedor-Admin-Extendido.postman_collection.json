@@ -48,7 +48,7 @@
       "request": {
         "method": "POST",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Wrap vegetariano\",\n  \"description\": \"Tortilla, vegetales y queso\",\n  \"category\": \"MAIN\",\n  \"price\": 3400,\n  \"imageUrl\": \"/images/wrap.svg\",\n  \"available\": true\n}" },
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Wrap vegetariano\",\n  \"description\": \"Tortilla, vegetales y queso\",\n  \"category\": \"MAIN\",\n  \"price\": 3400,\n  \"imageUrl\": \"/images/wrap.jpg\",\n  \"available\": true\n}" },
         "url": { "raw": "{{baseUrl}}/admin/menus/1/items", "host": ["{{baseUrl}}"], "path": ["admin", "menus", "1", "items"] }
       }
     },
@@ -57,7 +57,7 @@
       "request": {
         "method": "PUT",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Milanesa con pure\",\n  \"description\": \"Plato principal actualizado\",\n  \"category\": \"MAIN\",\n  \"price\": 4500,\n  \"imageUrl\": \"/images/milanesa.svg\",\n  \"available\": true\n}" },
+        "body": { "mode": "raw", "raw": "{\n  \"name\": \"Milanesa con pure\",\n  \"description\": \"Plato principal actualizado\",\n  \"category\": \"MAIN\",\n  \"price\": 4500,\n  \"imageUrl\": \"/images/milanesa.jpg\",\n  \"available\": true\n}" },
         "url": { "raw": "{{baseUrl}}/admin/menu-items/1", "host": ["{{baseUrl}}"], "path": ["admin", "menu-items", "1"] }
       }
     },

@@ -17,7 +17,28 @@ export function slotInstant(date: Date, time: string) {
 }
 
 export function todayInput() {
-  return new Date().toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+  return localDateOf(new Date());
+}
+
+// Dia calendario de Argentina (YYYY-MM-DD) en el que ocurrio un instante.
+export function localDateOf(instant: Date) {
+  return instant.toLocaleDateString("en-CA", { timeZone: "America/Argentina/Buenos_Aires" });
+}
+
+// Rango [desde las 00:00 de `from`, hasta las 00:00 del dia siguiente a `to`) en hora de Argentina.
+export function localDayRange(from: string, to: string) {
+  const end = new Date(`${to}T00:00:00.000${AR_OFFSET}`);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return { gte: new Date(`${from}T00:00:00.000${AR_OFFSET}`), lt: end };
+}
+
+// Todos los dias entre from y to (inclusive), como YYYY-MM-DD.
+export function daysBetween(from: string, to: string) {
+  const days: string[] = [];
+  for (const day = parseDate(from); day <= parseDate(to); day.setUTCDate(day.getUTCDate() + 1)) {
+    days.push(toDateInput(day));
+  }
+  return days;
 }
 
 export function bookingWindow() {

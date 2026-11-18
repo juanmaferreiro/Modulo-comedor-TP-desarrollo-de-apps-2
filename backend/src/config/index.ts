@@ -95,6 +95,7 @@ export const MAX_RESERVATIONS_PER_SLOT = 2;
 export const MAX_SLOT_CAPACITY = 500;
 export const MAX_ITEM_PRICE_CENTS = 100_000_000;
 export const MAX_ITEM_QUANTITY = 20;
+export const MAX_ITEM_STOCK = 10_000;
 
 // Paginacion del contrato: ?cursor=&limit=, maximo 100.
 export const DEFAULT_PAGE_SIZE = 20;

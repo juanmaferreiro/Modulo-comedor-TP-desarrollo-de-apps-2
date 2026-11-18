@@ -13,7 +13,8 @@ export const app = express();
 app.use(correlation);
 app.use(cors({ exposedHeaders: ["X-Correlation-Id"] }));
 // Se guarda el body crudo para validar la firma HMAC de los webhooks de CORE.
-app.use(express.json({ verify: (req, _res, buf) => { (req as AuthRequest).rawBody = buf; } }));
+// 1mb: las imagenes de los platos subidas desde el admin viajan como data URL (ya achicadas).
+app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { (req as AuthRequest).rawBody = buf; } }));
 
 app.use(healthRouter);
 app.get("/docs-json", (_req, res) => { res.json(openApiDocument); });

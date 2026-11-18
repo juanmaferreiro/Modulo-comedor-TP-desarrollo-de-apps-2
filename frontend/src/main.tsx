@@ -6,12 +6,13 @@ import "./styles.css";
 type Profile = { id: string; email: string; firstName: string; lastName: string; fullName: string; legajo: string | null; career: string | null; roles: string[] };
 type Site = { id: string; name: string; address: string };
 type Rate = Money & { rateType: string; effectiveFrom: string; source: string };
-type MenuItem = { id: string; menuId: string; name: string; description: string; category: string; price: Money; imageUrl: string; available: boolean };
+type MenuItem = { id: string; menuId: string; name: string; description: string; category: string; price: Money; imageUrl: string; available: boolean; stock: number; soldOut: boolean };
 type Menu = { id: string; siteId: string; date: string; title: string; active: boolean; items?: MenuItem[] };
 type Slot = { id: string; siteId: string; date: string; startTime: string; endTime: string; capacity: number; active: boolean; availableSeats: number; reservationCost: Money };
 type Reservation = { id: string; slotId: string; checkInCode: string; status: string; cancellationReason: string | null; checkInDeadline: string; cost: Money; refundStatus: string; slot: { id: string; startTime: string; endTime: string; date: string }; site?: { id: string; name: string }; user?: { id: string; fullName: string; email: string } };
 type Transaction = { transactionId: string; type: string; concept: string; amount: string; description: string; createdAt: string };
-type Purchase = { id: string; total: Money; createdAt: string; site?: { name: string }; items: Array<{ id: string; name: string; quantity: number; subtotal: Money }> };
+type Pickup = { code?: string | null; date: string; status: "PENDING" | "PICKED_UP"; pickedUpAt: string | null };
+type Purchase = { id: string; siteId: string; total: Money; createdAt: string; site?: { id: string; name: string }; user?: { id: string; fullName: string; email: string }; pickup: Pickup | null; items: Array<{ id: string; name: string; quantity: number; subtotal: Money }> };
 type Dashboard = { reservationsTotal: number; reservationsAttended: number; totalCapacity: number; purchasesTotal: number; purchaseRevenue: Money };
 type OutboxEvent = { eventId: string; eventType: string; status: string; attempts: number; createdAt: string; envelope: { data: Record<string, unknown> } };
 type InboxMessage = { eventId: string; eventType: string; result: string | null; processedAt: string };
@@ -21,14 +22,60 @@ type CartItem = MenuItem & { quantity: number };
 type ModalState = { type: "purchase" } | { type: "reservation"; slot: Slot } | null;
 type AdminForm = "menu" | "item" | "slot" | null;
 type AdminSection = "overview" | "menus" | "slots" | "integrations";
-type View = "menu" | "activity" | "purchases" | "attendance" | "admin";
+type View = "menu" | "activity" | "purchases" | "attendance" | "pickup" | "admin";
 type Toast = { text: string; kind: "ok" | "error" } | null;
 
 const DINING_ADMIN = "OPERATIONS_ADMIN";
 // El panel admin se habilita por permiso, igual que en el backend.
 const DINING_MANAGE = "dining:manage";
 const emptyDashboard: Dashboard = { reservationsTotal: 0, reservationsAttended: 0, totalCapacity: 0, purchasesTotal: 0, purchaseRevenue: { amount: "0.00", currency: "ARS" } };
-const imageOptions = ["/images/milanesa.svg", "/images/bowl.svg", "/images/pasta.svg", "/images/ensalada.svg", "/images/hamburguesa.svg", "/images/wrap.svg", "/images/wok.svg", "/images/tarta.svg", "/images/brownie.svg", "/images/cheesecake.svg", "/images/limonada.svg", "/images/cafe.svg"];
+type ImageMode = "preset" | "link" | "file";
+
+function imageModeOf(url: string): ImageMode {
+  if (url.startsWith("data:")) return "file";
+  return /^https?:\/\//i.test(url) ? "link" : "preset";
+}
+
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_SIDE = 640;
+
+// Achica la imagen elegida en el navegador y la devuelve como data URL jpeg, para que ocupe poco en la base.
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return reject(new Error("Elegí una imagen png, jpg, webp o gif."));
+    if (file.size > MAX_UPLOAD_BYTES) return reject(new Error("La imagen pesa más de 5 MB."));
+
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, MAX_IMAGE_SIDE / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(objectUrl);
+      resolve(canvas.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("No se pudo leer la imagen."));
+    };
+    img.src = objectUrl;
+  });
+}
+
+// Fotos reales incluidas en el portal (Wikimedia Commons, ver public/images/CREDITOS.md).
+const photoLabels: Record<string, string> = {
+  milanesa: "Milanesa con puré", bowl: "Bowl de arroz y pollo", pasta: "Pasta con salsa", ensalada: "Ensalada Caesar",
+  hamburguesa: "Hamburguesa con papas", wrap: "Wrap", wok: "Arroz salteado", tarta: "Tarta de verdura",
+  brownie: "Brownie", cheesecake: "Cheesecake", cafe: "Café", "cafe-frio": "Café frío",
+  limonada: "Limonada", jugo: "Jugo de naranja", agua: "Agua", "agua-saborizada": "Agua saborizada"
+};
+const imageOptions = Object.keys(photoLabels).map((name) => `/images/${name}.jpg`);
+const photoLabel = (url: string) => photoLabels[url.replace("/images/", "").replace(/\.(jpg|svg)$/, "")] ?? url;
 const categoryLabels: Record<string, string> = { MAIN: "Principal", DRINK: "Bebida", DESSERT: "Postre", SNACK: "Snack" };
 const categoryFilters = ["ALL", "MAIN", "DRINK", "DESSERT", "SNACK"];
 const roleLabels: Record<string, string> = { STUDENT: "Alumno", TEACHER: "Docente", ADMIN: "Administrativo", OPERATIONS_ADMIN: "Admin comedor" };
@@ -72,6 +119,18 @@ function statusLabel(reservation: Pick<Reservation, "status" | "cancellationReas
   return "Pendiente";
 }
 
+// Pocas unidades: se avisa "Quedan N" en la tarjeta del plato.
+const LOW_STOCK = 5;
+
+function pickupLabel(pickup: Pickup | null) {
+  if (!pickup) return "Sin código";
+  return pickup.status === "PICKED_UP" ? "Retirado" : "Por retirar";
+}
+
+function formatDateTime(value: string) {
+  return new Date(value).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" });
+}
+
 function formatTime(value: string) {
   return new Date(value).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
 }
@@ -103,7 +162,7 @@ function Icon({ name }: { name: "cart" | "calendar" | "bag" | "x" | "check" | "r
   return <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
 }
 
-const emptyItemForm = (menuId = "") => ({ id: "", menuId, name: "", description: "", category: "MAIN", price: "1000.00", imageUrl: "/images/bowl.svg", available: true });
+const emptyItemForm = (menuId = "") => ({ id: "", menuId, name: "", description: "", category: "MAIN", price: "1000.00", imageUrl: "/images/bowl.jpg", available: true, stock: 20 });
 const emptySlotForm = () => ({ id: "", startTime: "12:00", endTime: "12:45", capacity: 10, active: true });
 
 function App() {
@@ -146,8 +205,14 @@ function App() {
   const [attFound, setAttFound] = useState<Reservation | null>(null);
   const [attFeedback, setAttFeedback] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
   const [attFilter, setAttFilter] = useState<"ALL" | "RESERVED" | "ATTENDED">("ALL");
+  const [adminPurchases, setAdminPurchases] = useState<Purchase[]>([]);
+  const [pickupCode, setPickupCode] = useState("");
+  const [pickupFound, setPickupFound] = useState<Purchase | null>(null);
+  const [pickupFeedback, setPickupFeedback] = useState<{ text: string; kind: "ok" | "error" } | null>(null);
+  const [pickupFilter, setPickupFilter] = useState<"ALL" | "PENDING" | "PICKED_UP">("ALL");
   const [menuForm, setMenuForm] = useState({ id: "", title: "Menu del dia", active: true });
   const [itemForm, setItemForm] = useState(emptyItemForm());
+  const [imageMode, setImageMode] = useState<ImageMode>("preset");
   const [slotForm, setSlotForm] = useState(emptySlotForm());
 
   const isAdmin = sessionUser?.permissions?.includes(DINING_MANAGE) ?? false;
@@ -160,6 +225,9 @@ function App() {
   const attSlot = adminSlots.find((slot) => slot.id === attSlotId) ?? adminSlots[0];
   const attReservations = adminReservations.filter((reservation) => reservation.slotId === attSlot?.id);
   const attVisible = attReservations.filter((reservation) => attFilter === "ALL" || reservation.status === attFilter);
+  const pickupVisible = adminPurchases.filter((purchase) => pickupFilter === "ALL" || purchase.pickup?.status === pickupFilter);
+  const pickedUpCount = adminPurchases.filter((purchase) => purchase.pickup?.status === "PICKED_UP").length;
+  const adminItems = adminMenus.flatMap((menu) => menu.items ?? []);
 
   function notify(text: string, kind: "ok" | "error" = "ok") {
     setToast({ text, kind });
@@ -264,10 +332,11 @@ function App() {
 
   async function loadAdminData(activeSite = siteId) {
     const query = `siteId=${activeSite}&date=${date}`;
-    const [menusData, slotsData, reservationsData, dashboardData, outboxData, inboxData] = await Promise.all([
+    const [menusData, slotsData, reservationsData, purchasesData, dashboardData, outboxData, inboxData] = await Promise.all([
       api<Paged<Menu>>(dining(`/admin/menus?${query}`)),
       api<Paged<Slot>>(dining(`/admin/slots?${query}`)).catch(() => ({ items: [] as Slot[] })),
       api<Paged<Reservation>>(dining(`/admin/reservations?${query}`)),
+      api<Paged<Purchase>>(dining(`/admin/purchases?${query}`)),
       api<Dashboard>(dining(`/admin/dashboard?${query}`)),
       api<Paged<OutboxEvent>>(dining("/admin/events/outbox?limit=15")),
       api<Paged<InboxMessage>>(dining("/admin/events/inbox?limit=15"))
@@ -276,6 +345,7 @@ function App() {
     setAdminMenus(menusData.items);
     setAdminSlots(slotsData.items);
     setAdminReservations(reservationsData.items);
+    setAdminPurchases(purchasesData.items);
     setDashboard(dashboardData);
     setOutbox(outboxData.items);
     setInbox(inboxData.items);
@@ -292,7 +362,44 @@ function App() {
     setAttCode("");
   }, [siteId, date, attSlotId]);
 
+  useEffect(() => {
+    setPickupFound(null);
+    setPickupFeedback(null);
+    setPickupCode("");
+  }, [siteId, date]);
+
+  // Al recargar el menu se actualiza el stock de lo que ya esta en el carrito.
+  useEffect(() => {
+    setCart((current) => current.flatMap((cartItem) => {
+      const fresh = items.find((item) => item.id === cartItem.id);
+      if (!fresh) return [cartItem];
+      const quantity = Math.min(cartItem.quantity, fresh.stock);
+      return quantity > 0 ? [{ ...fresh, quantity }] : [];
+    }));
+  }, [items]);
+
+  // Un pedido es de una sede y del menu de un dia (ahi se retira): si cambian, se vacia el carrito.
+  function changeSite(next: string) {
+    if (next === siteId) return;
+    if (cart.length > 0) notify("Vaciamos el carrito: cada pedido se arma y se retira en una sola sede.");
+    setCart([]);
+    setSiteId(next);
+  }
+
+  function changeDate(value: string) {
+    const next = clampBookingDate(value);
+    if (next === date) return;
+    if (cart.length > 0) notify("Vaciamos el carrito: cada pedido es del menú de un solo día.");
+    setCart([]);
+    setDate(next);
+  }
+
   function addToCart(item: MenuItem) {
+    const inCart = cart.find((cartItem) => cartItem.id === item.id)?.quantity ?? 0;
+    if (item.stock <= inCart) {
+      notify(item.stock <= 0 ? `${item.name} está agotado.` : `Solo quedan ${item.stock} unidades de ${item.name}.`, "error");
+      return;
+    }
     setCart((current) => {
       const existing = current.find((cartItem) => cartItem.id === item.id);
       if (existing) return current.map((cartItem) => cartItem.id === item.id ? { ...cartItem, quantity: cartItem.quantity + 1 } : cartItem);
@@ -303,21 +410,23 @@ function App() {
 
   function updateCartQuantity(itemId: string, quantity: number) {
     if (quantity <= 0) setCart((current) => current.filter((item) => item.id !== itemId));
-    else setCart((current) => current.map((item) => item.id === itemId ? { ...item, quantity } : item));
+    else setCart((current) => current.map((item) => item.id === itemId ? { ...item, quantity: Math.min(quantity, item.stock) } : item));
   }
 
   async function confirmPurchase() {
     if (cart.length === 0) return;
     setIsPurchasing(true);
     try {
-      await api(dining("/purchases"), { method: "POST", body: JSON.stringify({ siteId, items: cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity })) }) });
+      const result = await api<{ purchase: Purchase }>(dining("/purchases"), { method: "POST", body: JSON.stringify({ siteId, items: cart.map((item) => ({ menuItemId: item.id, quantity: item.quantity })) }) });
       setCart([]);
       setModal(null);
       setIsCartPanelOpen(false);
-      notify("Compra confirmada exitosamente");
+      notify(result.purchase.pickup?.code ? `Compra confirmada. Tu código de retiro es ${result.purchase.pickup.code}.` : "Compra confirmada exitosamente");
       await loadData();
     } catch (error) {
       notify(error instanceof Error ? error.message : "No se pudo confirmar la compra", "error");
+      // Si fallo por stock, se relee el menu para mostrar lo que queda.
+      await loadData();
     } finally {
       setIsPurchasing(false);
     }
@@ -369,7 +478,15 @@ function App() {
         notify("Primero creá o seleccioná un menú.", "error");
         return;
       }
-      const payload = { name: itemForm.name, description: itemForm.description, category: itemForm.category, price: itemForm.price, imageUrl: itemForm.imageUrl, available: itemForm.available };
+      if (!itemForm.imageUrl) {
+        notify("Elegí una imagen para el plato.", "error");
+        return;
+      }
+      if (imageMode === "link" && !/^https?:\/\/\S+$/i.test(itemForm.imageUrl)) {
+        notify("El link de la imagen tiene que empezar con http:// o https://", "error");
+        return;
+      }
+      const payload = { name: itemForm.name, description: itemForm.description, category: itemForm.category, price: itemForm.price, imageUrl: itemForm.imageUrl, available: itemForm.available, stock: itemForm.stock };
       await api(dining(itemForm.id ? `/admin/menu-items/${itemForm.id}` : `/admin/menus/${itemForm.menuId}/items`), { method: itemForm.id ? "PUT" : "POST", body: JSON.stringify(payload) });
       setItemForm(emptyItemForm(itemForm.menuId));
       setActiveAdminForm(null);
@@ -434,6 +551,31 @@ function App() {
     }
   }
 
+  // Retiro de pedidos: el backend valida que el pedido sea de esta sede y que ya sea su dia.
+  async function searchPickupCode(event: React.FormEvent) {
+    event.preventDefault();
+    setPickupFound(null);
+    try {
+      const result = await api<{ purchase: Purchase }>(dining(`/admin/purchases/by-code?siteId=${siteId}&code=${pickupCode.trim()}`));
+      setPickupFound(result.purchase);
+      setPickupFeedback(null);
+    } catch (error) {
+      setPickupFeedback({ text: error instanceof Error ? error.message : "No se pudo buscar el pedido", kind: "error" });
+    }
+  }
+
+  async function confirmPickup(purchase: Purchase) {
+    try {
+      await api(dining(`/admin/purchases/${purchase.id}/pickup`), { method: "POST", body: JSON.stringify({ siteId }) });
+      setPickupFound(null);
+      setPickupCode("");
+      setPickupFeedback({ text: `Pedido de ${purchase.user?.fullName ?? "el usuario"} entregado.`, kind: "ok" });
+      await loadData();
+    } catch (error) {
+      setPickupFeedback({ text: error instanceof Error ? error.message : "No se pudo registrar el retiro", kind: "error" });
+    }
+  }
+
   function searchCode(event: React.FormEvent) {
     event.preventDefault();
     const found = attReservations.find((reservation) => reservation.checkInCode === attCode.trim());
@@ -465,9 +607,26 @@ function App() {
   function openItemForm(item?: MenuItem) {
     const fallbackMenu = adminMenus[0]?.id ?? "";
     setItemForm(item
-      ? { id: item.id, menuId: item.menuId, name: item.name, description: item.description, category: item.category, price: item.price.amount, imageUrl: item.imageUrl || "/images/bowl.svg", available: item.available }
+      ? { id: item.id, menuId: item.menuId, name: item.name, description: item.description, category: item.category, price: item.price.amount, imageUrl: item.imageUrl || "/images/bowl.jpg", available: item.available, stock: item.stock }
       : emptyItemForm(itemForm.menuId || fallbackMenu));
+    setImageMode(item ? imageModeOf(item.imageUrl || "/images/bowl.jpg") : "preset");
     setActiveAdminForm("item");
+  }
+
+  function changeImageMode(mode: ImageMode) {
+    setImageMode(mode);
+    const keep = itemForm.imageUrl !== "" && imageModeOf(itemForm.imageUrl) === mode;
+    setItemForm({ ...itemForm, imageUrl: keep ? itemForm.imageUrl : mode === "preset" ? imageOptions[0] : "" });
+  }
+
+  async function pickImageFile(file?: File) {
+    if (!file) return;
+    try {
+      const dataUrl = await fileToDataUrl(file);
+      setItemForm((current) => ({ ...current, imageUrl: dataUrl }));
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "No se pudo cargar la imagen.", "error");
+    }
   }
 
   function openSlotForm(slot?: Slot) {
@@ -518,11 +677,11 @@ function App() {
   }
 
   const navItems: Array<{ view: View; label: string }> = isAdmin
-    ? [{ view: "menu", label: "Menú" }, { view: "attendance", label: "Control asistencia" }, { view: "admin", label: "Panel admin" }]
+    ? [{ view: "menu", label: "Menú" }, { view: "attendance", label: "Control asistencia" }, { view: "pickup", label: "Retiro de pedidos" }, { view: "admin", label: "Panel admin" }]
     : [{ view: "menu", label: "Menú" }, { view: "activity", label: "Mis reservas" }, { view: "purchases", label: "Mis compras" }];
 
   const siteSelect = (
-    <label>Sede<select value={siteId} onChange={(event) => setSiteId(event.target.value)}>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
+    <label>Sede<select value={siteId} onChange={(event) => changeSite(event.target.value)}>{sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</select></label>
   );
 
   const adminHeader = (
@@ -534,7 +693,7 @@ function App() {
         <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
         <div className="hero-controls">
           {siteSelect}
-          <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
+          <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => changeDate(event.target.value)} /></label>
         </div>
       </section>
       <section className="metrics">
@@ -599,11 +758,11 @@ function App() {
               {cart.length === 0 && <p className="empty">Agregá platos del menú para confirmar tu compra.</p>}
               {cart.map((item) => (
                 <div className="cart-item" key={item.id}>
-                  <img src={item.imageUrl || "/images/bowl.svg"} alt={item.name} />
+                  <img src={item.imageUrl || "/images/bowl.jpg"} alt={item.name} />
                   <div><strong>{item.name}</strong><span>{formatMoney(multiply(item.price, item.quantity))}</span></div>
                   <div className="quantity-control">
                     <button aria-label="Quitar uno" onClick={() => updateCartQuantity(item.id, item.quantity - 1)}>−</button>
-                    <button aria-label="Agregar uno" onClick={() => updateCartQuantity(item.id, item.quantity + 1)}>+</button>
+                    <button aria-label="Agregar uno" disabled={item.quantity >= item.stock} title={item.quantity >= item.stock ? `Quedan ${item.stock}` : undefined} onClick={() => updateCartQuantity(item.id, item.quantity + 1)}>+</button>
                     <span>{item.quantity}</span>
                   </div>
                 </div>
@@ -626,7 +785,7 @@ function App() {
               <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
                 {siteSelect}
-                <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
+                <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => changeDate(event.target.value)} /></label>
               </div>
             </section>
 
@@ -635,12 +794,16 @@ function App() {
               <div className="chips">{categoryFilters.map((category) => <button key={category} className={categoryFilter === category ? "chip chip-active" : "chip"} onClick={() => setCategoryFilter(category)}>{category === "ALL" ? "Todos" : categoryLabels[category]}</button>)}</div>
               <div className="menu-grid">
                 {visibleItems.map((item) => (
-                  <article className="food-card" key={item.id}>
-                    <div className="food-photo"><img src={item.imageUrl || "/images/bowl.svg"} alt={item.name} /><span className={`badge badge-${item.category.toLowerCase()}`}>{categoryLabels[item.category] ?? item.category}</span></div>
+                  <article className={item.soldOut ? "food-card food-soldout" : "food-card"} key={item.id}>
+                    <div className="food-photo">
+                      <img src={item.imageUrl || "/images/bowl.jpg"} alt={item.name} />
+                      <span className={`badge badge-${item.category.toLowerCase()}`}>{categoryLabels[item.category] ?? item.category}</span>
+                      {item.soldOut ? <span className="stock-flag stock-out">Agotado</span> : item.stock <= LOW_STOCK && <span className="stock-flag stock-low">Quedan {item.stock}</span>}
+                    </div>
                     <div className="food-card-body">
                       <h3>{item.name}</h3>
                       <p>{item.description}</p>
-                      <div className="card-footer"><strong>{formatMoney(item.price)}</strong>{!isAdmin && <button className="btn btn-primary btn-small" onClick={() => addToCart(item)}>Agregar</button>}</div>
+                      <div className="card-footer"><strong>{formatMoney(item.price)}</strong>{!isAdmin && <button className="btn btn-primary btn-small" disabled={item.soldOut} onClick={() => addToCart(item)}>{item.soldOut ? "Agotado" : "Agregar"}</button>}</div>
                     </div>
                   </article>
                 ))}
@@ -717,8 +880,12 @@ function App() {
             <div className="purchase-list">
               {purchases.map((purchase) => (
                 <article className="card purchase-card" key={purchase.id}>
-                  <div className="purchase-head"><div><strong>{purchase.site?.name ?? "Comedor"}</strong><small>{new Date(purchase.createdAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}</small></div><b>{formatMoney(purchase.total)}</b></div>
+                  <div className="purchase-head"><div><strong>{purchase.site?.name ?? "Comedor"}</strong><small>{formatDateTime(purchase.createdAt)}</small></div><div className="purchase-total"><b>{formatMoney(purchase.total)}</b>{purchase.pickup && <span className={purchase.pickup.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(purchase.pickup)}</span>}</div></div>
                   <div className="tag-list">{purchase.items.map((item) => <span key={item.id}>{item.quantity}× {item.name}</span>)}</div>
+                  {purchase.pickup?.status === "PENDING" && purchase.pickup.code && (
+                    <div className="code-box pickup-code"><p className="eyebrow">Código de retiro</p><strong>{purchase.pickup.code.split("").join(" ")}</strong><small>Presentalo en el comedor de {purchase.site?.name ?? "la sede donde compraste"} para retirar tu pedido, desde el {formatDate(purchase.pickup.date)}. Solo se entrega en esa sede.</small></div>
+                  )}
+                  {purchase.pickup?.status === "PICKED_UP" && purchase.pickup.pickedUpAt && <small className="muted pickup-done"><Icon name="check" /> Retirado el {formatDateTime(purchase.pickup.pickedUpAt)}</small>}
                 </article>
               ))}
             </div>
@@ -733,7 +900,7 @@ function App() {
               <p className="source-note source-note-dark">Consumimos las sedes disponibles (módulo Backoffice)</p>
               <div className="hero-controls">
                 {siteSelect}
-                <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => setDate(clampBookingDate(event.target.value))} /></label>
+                <label>Fecha<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => changeDate(event.target.value)} /></label>
                 <label>Turno<select value={attSlot?.id ?? ""} onChange={(event) => setAttSlotId(event.target.value)}>{adminSlots.map((slot) => <option key={slot.id} value={slot.id}>{slot.startTime} - {slot.endTime}</option>)}</select></label>
               </div>
             </div>
@@ -788,6 +955,75 @@ function App() {
           </section>
         )}
 
+        {view === "pickup" && isAdmin && (
+          <section className="medium">
+            <div className="hero hero-compact">
+              <p className="eyebrow">Operación</p>
+              <h1>Retiro de pedidos</h1>
+              <p className="hero-sub">Cada pedido se entrega con su código de retiro, solo en la sede donde se compró y desde el día de su menú.</p>
+              <div className="hero-controls">
+                {siteSelect}
+                <label>Día del menú<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => changeDate(event.target.value)} /></label>
+              </div>
+            </div>
+            <div className="stat-row">
+              <div><strong>{adminPurchases.length}</strong><span>Pedidos</span></div>
+              <div><strong className="text-green">{pickedUpCount}</strong><span>Retirados</span></div>
+              <div><strong className="text-blue">{adminPurchases.length - pickedUpCount}</strong><span>Por retirar</span></div>
+            </div>
+
+            <article className="card pad">
+              <h3 className="card-title">Ingresar código de retiro</h3>
+              <form className="code-form" onSubmit={searchPickupCode}>
+                <input className="code-input" inputMode="numeric" maxLength={6} value={pickupCode} onChange={(event) => setPickupCode(event.target.value.replace(/\D/g, ""))} placeholder="Código de 6 dígitos" />
+                <button className="btn btn-primary" disabled={pickupCode.length !== 6}>Buscar</button>
+              </form>
+              {pickupFeedback && <p className={pickupFeedback.kind === "ok" ? "feedback feedback-ok" : "feedback feedback-error"}><Icon name={pickupFeedback.kind === "ok" ? "check" : "x"} />{pickupFeedback.text}</p>}
+              {pickupFound && pickupFound.pickup && (() => {
+                const pickup = pickupFound.pickup;
+                const tooEarly = pickup.date > minBookingDate;
+                return (
+                  <div className="found-card">
+                    <div className="found-head"><div><strong>{pickupFound.user?.fullName}</strong><small>{pickupFound.user?.email}</small></div><span className={pickup.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(pickup)}</span></div>
+                    <div className="found-grid">
+                      <div><small>Código</small><b className="mono">{pickup.code}</b></div>
+                      <div><small>Sede</small><span>{pickupFound.site?.name}</span></div>
+                      <div><small>Día del menú</small><span>{formatDate(pickup.date)}</span></div>
+                      <div><small>Total pagado</small><span>{formatMoney(pickupFound.total)}</span></div>
+                    </div>
+                    <div className="modal-list">{pickupFound.items.map((item) => <div key={item.id}><span>{item.quantity}× {item.name}</span><strong>{formatMoney(item.subtotal)}</strong></div>)}</div>
+                    {pickup.status === "PICKED_UP" && pickup.pickedUpAt && <small className="muted">Retirado el {formatDateTime(pickup.pickedUpAt)}.</small>}
+                    {pickup.status === "PENDING" && tooEarly && <small className="text-red">Este pedido es del menú del {formatDate(pickup.date)}: se entrega a partir de ese día.</small>}
+                    <button className="btn btn-primary btn-block" disabled={pickup.status !== "PENDING" || tooEarly} onClick={() => confirmPickup(pickupFound)}>{pickup.status === "PICKED_UP" ? "Pedido ya retirado" : "Confirmar retiro"}</button>
+                  </div>
+                );
+              })()}
+            </article>
+
+            <article className="card pad">
+              <div className="table-head">
+                <h3 className="card-title">Pedidos · {formatDate(date)}</h3>
+                <div className="mini-tabs">
+                  {([["ALL", "Todos"], ["PENDING", "Por retirar"], ["PICKED_UP", "Retirados"]] as const).map(([value, label]) => <button key={value} className={pickupFilter === value ? "mini-active" : ""} onClick={() => setPickupFilter(value)}>{label}</button>)}
+                </div>
+              </div>
+              <div className="table">
+                <div className="table-row table-header"><span>Usuario</span><span>Código</span><span>Pedido</span><span>Estado</span><span>Acción</span></div>
+                {pickupVisible.map((purchase) => (
+                  <div className="table-row" key={purchase.id}>
+                    <span><strong>{purchase.user?.fullName}</strong><small>{purchase.user?.email}</small></span>
+                    <span className="mono strong">{purchase.pickup?.code}</span>
+                    <span className="muted">{purchase.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")}</span>
+                    <span><b className={purchase.pickup?.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(purchase.pickup)}</b></span>
+                    <span>{purchase.pickup?.status === "PICKED_UP" ? <b className="text-green"><Icon name="check" /> Retirado</b> : <button className="link-button" disabled={(purchase.pickup?.date ?? "") > minBookingDate} title={(purchase.pickup?.date ?? "") > minBookingDate ? "Todavía no es el día del pedido" : undefined} onClick={() => confirmPickup(purchase)}>Entregar</button>}</span>
+                  </div>
+                ))}
+                {pickupVisible.length === 0 && <p className="empty">No hay pedidos para mostrar.</p>}
+              </div>
+            </article>
+          </section>
+        )}
+
         {view === "admin" && isAdmin && (
           <section className="medium wide">
             {adminHeader}
@@ -806,10 +1042,20 @@ function App() {
                     <p className="muted">Vista rápida de la operación para la sede y fecha seleccionadas.</p>
                     <div className="summary-grid">
                       <div><span>Menús cargados</span><strong>{adminMenus.length}</strong></div>
-                      <div><span>Platos publicados</span><strong>{adminMenus.reduce((sum, menu) => sum + (menu.items?.filter((item) => item.available).length ?? 0), 0)}</strong></div>
+                      <div><span>Platos publicados</span><strong>{adminItems.filter((item) => item.available).length}</strong></div>
+                      <div><span>Platos agotados</span><strong className={adminItems.some((item) => item.available && item.soldOut) ? "text-red" : ""}>{adminItems.filter((item) => item.available && item.soldOut).length}</strong></div>
                       <div><span>Turnos configurados</span><strong>{adminSlots.length}</strong></div>
                       <div><span>Reservas del día</span><strong>{adminReservations.length}</strong></div>
+                      <div><span>Pedidos del día</span><strong>{adminPurchases.length}</strong></div>
+                      <div><span>Pedidos por retirar</span><strong>{adminPurchases.length - pickedUpCount}</strong></div>
                     </div>
+                    {adminItems.some((item) => item.available && item.stock <= LOW_STOCK) && (
+                      <div className="stock-alert">
+                        <strong>Stock bajo o agotado</strong>
+                        <div className="tag-list">{adminItems.filter((item) => item.available && item.stock <= LOW_STOCK).map((item) => <span key={item.id} className={item.soldOut ? "tag-out" : ""}>{item.name} · {item.soldOut ? "agotado" : `quedan ${item.stock}`}</span>)}</div>
+                        <button className="text-button" onClick={() => setAdminSection("menus")}>Reponer stock en Menús y platos</button>
+                      </div>
+                    )}
                   </article>
                 )}
 
@@ -829,8 +1075,8 @@ function App() {
                         <div className="dish-grid">
                           {menu.items?.map((item) => (
                             <div className="dish-card" key={item.id}>
-                              <img src={item.imageUrl || "/images/bowl.svg"} alt={item.name} />
-                              <div><strong>{item.name}</strong><span>{formatMoney(item.price)} <i className={item.available ? "text-green" : "text-red"}>{item.available ? "Disponible" : "Oculto"}</i></span></div>
+                              <img src={item.imageUrl || "/images/bowl.jpg"} alt={item.name} />
+                              <div><strong>{item.name}</strong><span>{formatMoney(item.price)} <i className={item.available ? "text-green" : "text-red"}>{item.available ? "Disponible" : "Oculto"}</i> <i className={item.soldOut ? "text-red" : item.stock <= LOW_STOCK ? "text-blue" : "muted"}>{item.soldOut ? "Agotado" : `Stock ${item.stock}`}</i></span></div>
                               <div className="dish-actions"><button className="text-button" onClick={() => openItemForm(item)}>Editar</button><button className="text-button muted" onClick={() => toggleItem(item)}>{item.available ? "Ocultar" : "Mostrar"}</button></div>
                             </div>
                           ))}
@@ -907,6 +1153,8 @@ function App() {
         )}
       </main>
 
+      <footer className="app-footer">Fotos de los platos: Wikimedia Commons · <a href="/images/CREDITOS.md" target="_blank" rel="noreferrer">créditos y licencias</a></footer>
+
       {toast && <div className={`toast toast-${toast.kind}`} role="status"><Icon name={toast.kind === "ok" ? "check" : "x"} />{toast.text}</div>}
 
       {modal && (
@@ -953,11 +1201,23 @@ function App() {
                 <p className="eyebrow">{itemForm.id ? "Modificar plato" : "Nuevo plato"}</p>
                 <h2>{itemForm.name || "Plato"}</h2>
                 {!itemForm.id && adminMenus.length > 1 && <label>Menú<select value={itemForm.menuId} onChange={(event) => setItemForm({ ...itemForm, menuId: event.target.value })}>{adminMenus.map((menu) => <option key={menu.id} value={menu.id}>{menu.title}</option>)}</select></label>}
-                <label>Nombre<input value={itemForm.name} onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })} placeholder="Nombre" /></label>
+                <label>Nombre<input required minLength={2} value={itemForm.name} onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })} placeholder="Nombre" /></label>
                 <label>Precio<input type="number" min={0.01} step={0.01} required value={itemForm.price} onChange={(event) => setItemForm({ ...itemForm, price: event.target.value })} /></label>
-                <label>Descripción<input value={itemForm.description} onChange={(event) => setItemForm({ ...itemForm, description: event.target.value })} placeholder="Descripción" /></label>
+                <label>Stock (unidades disponibles)<input type="number" min={0} max={10000} step={1} required value={itemForm.stock} onChange={(event) => setItemForm({ ...itemForm, stock: Math.max(0, Math.floor(Number(event.target.value) || 0)) })} /></label>
+                <label>Descripción<input required minLength={2} value={itemForm.description} onChange={(event) => setItemForm({ ...itemForm, description: event.target.value })} placeholder="Descripción" /></label>
                 <label>Categoría<select value={itemForm.category} onChange={(event) => setItemForm({ ...itemForm, category: event.target.value })}>{Object.entries(categoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-                <label>Imagen<select value={itemForm.imageUrl} onChange={(event) => setItemForm({ ...itemForm, imageUrl: event.target.value })}>{imageOptions.map((image) => <option key={image} value={image}>{image.replace("/images/", "").replace(".svg", "")}</option>)}</select></label>
+                <div className="image-field">
+                  <span>Imagen</span>
+                  <div className="segmented">
+                    {([["preset", "Foto del catálogo"],["link", "Link"], ["file", "Subir archivo"]] as const).map(([mode, label]) => (
+                      <button key={mode} type="button" className={imageMode === mode ? "seg-active" : ""} onClick={() => changeImageMode(mode)}>{label}</button>
+                    ))}
+                  </div>
+                  {imageMode === "preset" && <select value={itemForm.imageUrl} onChange={(event) => setItemForm({ ...itemForm, imageUrl: event.target.value })}>{imageOptions.map((image) => <option key={image} value={image}>{photoLabel(image)}</option>)}</select>}
+                  {imageMode === "link" && <input type="url" placeholder="https://ejemplo.com/foto.jpg" value={itemForm.imageUrl} onChange={(event) => setItemForm({ ...itemForm, imageUrl: event.target.value.trim() })} />}
+                  {imageMode === "file" && <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(event) => { void pickImageFile(event.target.files?.[0]); event.target.value = ""; }} />}
+                  {itemForm.imageUrl && <img className="image-preview" src={itemForm.imageUrl} alt="Vista previa" />}
+                </div>
                 <label className="switch-row">Disponible<span className="switch"><input type="checkbox" checked={itemForm.available} onChange={(event) => setItemForm({ ...itemForm, available: event.target.checked })} /><i /></span></label>
                 <div className="modal-actions"><button type="button" className="btn btn-secondary" onClick={() => setActiveAdminForm(null)}>Cancelar</button><button className="btn btn-primary">Guardar plato</button></div>
               </form>

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { webhookSecrets } from "../integrations/core/subscriptions";
-import { eventEnvelopeSchema, parse } from "../schemas";
-import * as dashboardService from "../services/dashboard.service";
+import { eventEnvelopeSchema, parse, reportQuery, transactionsQuery } from "../schemas";
+import * as billingService from "../services/billing.service";
 import * as inboxService from "../services/inbox.service";
 import * as outboxService from "../services/outbox.service";
 import * as purchaseService from "../services/purchase.service";
@@ -64,12 +64,19 @@ export const purchaseById = asyncHandler(async (req, res) => {
 
 // Analitica / finanzas: facturacion del comedor por sede.
 export const billing = asyncHandler(async (req, res) => {
-  const from = String(req.query.from ?? "");
-  const to = String(req.query.to ?? "");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) {
-    throw new HttpError(400, "VALIDATION_ERROR", "from y to son obligatorios (YYYY-MM-DD)");
-  }
-  res.json(await dashboardService.billingBySite(from, to));
+  res.json(await billingService.billingBySite(parse(reportQuery, req.query)));
+});
+
+// Analitica: facturacion total por dia.
+export const billingDaily = asyncHandler(async (req, res) => {
+  res.json(await billingService.billingByDay(parse(reportQuery, req.query)));
+});
+
+// Analitica: cada movimiento de dinero del comedor, para que hagan sus propias sumas.
+export const billingTransactions = asyncHandler(async (req, res) => {
+  const pagination = pageQuery(req);
+  const filter = parse(transactionsQuery, req.query);
+  res.json(page(await billingService.listTransactions(filter, pagination.limit, pagination.offset), pagination));
 });
 
 // ---------------------------------------------------------------------------

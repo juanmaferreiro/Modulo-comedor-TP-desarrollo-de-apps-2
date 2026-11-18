@@ -27,7 +27,7 @@ Los services del Comedor no saben en que modo corren: usan las interfaces de `sr
 | Sedes | Backoffice | `backoffice.location.upserted.v1` + API → `SiteProjection` |
 | Costo de reserva | Backoffice | `backoffice.rate.changed.v1` + API → `RateProjection` |
 | Saldo y movimientos | CORE | El portal consulta `/api/v1/wallets/me`; el Comedor debita y revierte por `/internal/v1` |
-| Menus, platos, turnos, reservas, compras | Comedor | Base propia |
+| Menus, platos y su stock, turnos, reservas, compras y retiros | Comedor | Base propia |
 
 Las proyecciones permiten seguir operando si Backoffice no responde. Se refrescan cada `BACKOFFICE_CACHE_TTL_MS`.
 
@@ -48,6 +48,21 @@ Las proyecciones permiten seguir operando si Backoffice no responde. Se refresca
 2. En una misma transaccion se crea `Attendance`, la reserva pasa a `ATTENDED` con el reintegro `PENDING` y se encola `dining.attendance.recorded.v1`.
 3. Se hace la reversa en CORE sin `amount`, para devolver el total exacto. `ALREADY_REVERSED` cuenta como exito.
 4. Si CORE no responde, el worker reintenta con la misma `Idempotency-Key`. Si CORE rechaza la reversa en forma definitiva, queda `FAILED`.
+
+## Flujo de compra y stock
+
+1. Cada plato tiene `stock` (unidades disponibles). El menu muestra los agotados (`soldOut: true`) para que el usuario sepa que se terminaron; el admin repone el stock editando el plato.
+2. `POST /purchases`: todos los productos tienen que ser de la misma sede y del menu del mismo dia (`422 DINING_MIXED_MENU_DATES`), dentro de la ventana de reserva.
+3. En una misma transaccion se descuenta el stock con un `updateMany` condicionado a `stock >= cantidad` (dos compras simultaneas no pueden vender de mas; si no alcanza: `409 DINING_OUT_OF_STOCK`) y se crea la compra en `PENDING_PAYMENT` con un codigo de retiro de 6 digitos y `pickupDate` = dia del menu.
+4. Debito en CORE (`DINING_PURCHASE`). Si falla, la compra pasa a `PAYMENT_FAILED`, se libera el codigo y se devuelve el stock.
+5. Si se cobra, la compra pasa a `COMPLETED` y se encola `dining.purchase.completed.v1`.
+
+## Flujo de retiro de pedidos
+
+1. El usuario ve su codigo de retiro en "Mis compras".
+2. En "Retiro de pedidos" el admin elige su sede, ingresa el codigo (`GET /admin/purchases/by-code`) y confirma la entrega (`POST /admin/purchases/{id}/pickup` con su `siteId`).
+3. Reglas: el pedido se entrega solo en la sede donde se compro (`422 DINING_PICKUP_WRONG_SITE`), a partir del dia de su menu (`422 DINING_PICKUP_NOT_YET`) y una sola vez (`409 DINING_PURCHASE_ALREADY_PICKED_UP`, con un `updateMany` condicionado a `pickedUpAt = null`).
+4. El retiro no mueve plata (el cobro ya se hizo al comprar) y no publica eventos: no hay un evento de retiro en el catalogo de CORE.
 
 ## Eventos
 

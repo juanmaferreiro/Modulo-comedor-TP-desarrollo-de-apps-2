@@ -15,7 +15,8 @@ function itemData(item: MenuItemPayload) {
     category: item.category,
     priceCents: item.price,
     imageUrl: item.imageUrl ?? "",
-    available: item.available ?? true
+    available: item.available ?? true,
+    stock: item.stock
   };
 }
 
@@ -28,7 +29,9 @@ export function serializeItem(item: MenuItem) {
     category: item.category,
     price: money(item.priceCents),
     imageUrl: item.imageUrl,
-    available: item.available
+    available: item.available,
+    stock: item.stock,
+    soldOut: item.stock <= 0
   };
 }
 
@@ -43,6 +46,7 @@ function serializeMenu(menu: Menu & { items?: MenuItem[] }) {
   };
 }
 
+// Los platos agotados (stock 0) se siguen mostrando, marcados con soldOut, para que el usuario sepa que se terminaron.
 export async function getActiveMenu(siteId: string, date: string) {
   const menu = await prisma.menu.findFirst({
     where: { siteId, date: parseDate(date), active: true },
