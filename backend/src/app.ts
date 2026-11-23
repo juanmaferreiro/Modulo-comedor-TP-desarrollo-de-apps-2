@@ -11,7 +11,8 @@ import { AuthRequest } from "./utils/http";
 export const app = express();
 
 app.use(correlation);
-app.use(cors({ exposedHeaders: ["X-Correlation-Id"] }));
+// Origin exacto + credentials (no "*"): el frontend llama al gateway con credentials: "include".
+app.use(cors({ origin: config.corsOrigins, credentials: true, exposedHeaders: ["X-Correlation-Id"] }));
 // Se guarda el body crudo para validar la firma HMAC de los webhooks de CORE.
 // 1mb: las imagenes de los platos subidas desde el admin viajan como data URL (ya achicadas).
 app.use(express.json({ limit: "1mb", verify: (req, _res, buf) => { (req as AuthRequest).rawBody = buf; } }));

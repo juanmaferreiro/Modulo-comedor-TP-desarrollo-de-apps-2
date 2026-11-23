@@ -35,6 +35,12 @@ export const config = {
     requestTimeoutMs: Number(process.env.CORE_TIMEOUT_MS ?? 8000)
   },
 
+  // Origenes del navegador permitidos (CORS). El gateway de CORE devuelve nuestros headers de CORS
+  // tal cual y el frontend manda credentials: "include", asi que no puede ser "*": se devuelve
+  // el origin exacto con Allow-Credentials. Lista separada por comas.
+  corsOrigins: (process.env.CORS_ORIGINS ?? "https://balanced-creation-production-1fb0.up.railway.app,http://localhost:5173")
+    .split(",").map((origin) => origin.trim()).filter(Boolean),
+
   // Firma del gateway (CORE, 23/11): cada request que llega por el gateway trae X-Core-Signature,
   // HMAC-SHA256 en hex de "METODO\nruta\nsub\nX-Correlation-Id\nX-Core-Timestamp".
   // Es un secreto solo del gateway (no es el client secret ni el de los webhooks).
