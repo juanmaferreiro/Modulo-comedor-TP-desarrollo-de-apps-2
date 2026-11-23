@@ -278,12 +278,12 @@ function App() {
   }
 
   async function loadWallet() {
-    // Saldo y movimientos son de CORE: GET /api/v1/wallets/me -> { amount, currency }.
+    // Saldo y movimientos son de CORE: GET /api/v1/wallets/me -> { walletId, userId, balance, currency, updatedAt }.
     const [wallet, movements] = await Promise.all([
-      api<{ amount: string; currency: string }>("/api/v1/wallets/me"),
+      api<{ balance: string; currency: string }>("/api/v1/wallets/me"),
       api<Paged<Transaction>>("/api/v1/wallets/me/transactions?limit=20")
     ]);
-    setBalance({ amount: wallet.amount, currency: wallet.currency });
+    setBalance({ amount: wallet.balance, currency: wallet.currency });
     setTransactions(movements.items);
   }
 

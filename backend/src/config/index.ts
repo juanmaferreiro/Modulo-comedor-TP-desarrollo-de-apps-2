@@ -35,6 +35,10 @@ export const config = {
     requestTimeoutMs: Number(process.env.CORE_TIMEOUT_MS ?? 8000)
   },
 
+  // Modo integrado: precarga un menu con fotos y turnos por sede para los dias de la ventana
+  // de reserva, solo donde el admin no cargo nada. STARTER_CATALOG=false lo apaga.
+  starterCatalog: process.env.STARTER_CATALOG !== "false",
+
   // Origenes del navegador permitidos (CORS). El gateway de CORE devuelve nuestros headers de CORS
   // tal cual y el frontend manda credentials: "include", asi que no puede ser "*": se devuelve
   // el origin exacto con Allow-Credentials. Lista separada por comas.

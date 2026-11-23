@@ -9,8 +9,10 @@ type Profile = Awaited<ReturnType<typeof prisma.userProfileProjection.findFirstO
 // GET /auth/me de CORE no es un directorio de personas (contrato §3): nombre, legajo
 // y carrera se piden a Backoffice y se guardan en una proyeccion local.
 
+// Solo por tiempo: si Backoffice no da la ficha (ej. 403 sin backoffice:people:read), no se le
+// vuelve a pedir en cada request; se reintenta pasado el TTL.
 function isStale(profile: Profile) {
-  return !profile.firstName || Date.now() - profile.updatedAt.getTime() > config.backoffice.cacheTtlMs;
+  return Date.now() - profile.updatedAt.getTime() > config.backoffice.cacheTtlMs;
 }
 
 export function serializeProfile(profile: Profile) {
@@ -52,7 +54,9 @@ export async function getProfile(user: AuthUser) {
   let profile = await prisma.userProfileProjection.findUnique({ where: { id: user.id } });
 
   if (!profile || isStale(profile)) {
-    profile = (await refreshProfile(user.id, user)) ?? profile;
+    const refreshed = await refreshProfile(user.id, user);
+    // Si fallo, se marca como revisado ahora para no reintentar hasta el proximo TTL.
+    profile = refreshed ?? (profile && await prisma.userProfileProjection.update({ where: { id: user.id }, data: { updatedAt: new Date() } }));
   }
 
   // Si Backoffice no responde y no hay proyeccion, se arma con lo que trae el token.

@@ -33,9 +33,11 @@ export const serviceToken = asyncHandler(async (req, res) => {
   res.json(await mockCore.serviceToken(String(req.body?.clientId ?? ""), String(req.body?.clientSecret ?? "")));
 });
 
-// GET /api/v1/wallets/me -> { userId, amount, currency } (amount como string decimal).
+// GET /api/v1/wallets/me, con la forma del CORE real (su OpenAPI):
+// { walletId, userId, balance, currency, updatedAt } (balance como string decimal).
 export const walletMe = asyncHandler(async (req, res) => {
-  res.json({ userId: req.user!.id, amount: toAmount(await mockCore.balanceCents(req.user!.id)), currency: "ARS" });
+  const userId = req.user!.id;
+  res.json({ walletId: userId, userId, balance: toAmount(await mockCore.balanceCents(userId)), currency: "ARS", updatedAt: new Date().toISOString() });
 });
 
 export const walletTransactions = asyncHandler(async (req, res) => {

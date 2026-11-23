@@ -124,6 +124,7 @@ Backend (`backend/.env`):
 | `CORE_URL` | `https://core-api-production-e458.up.railway.app` | CORE (tokens, wallet, eventos) |
 | `CORE_CLIENT_ID` / `CORE_CLIENT_SECRET` | `dining-service` / vacío | Credenciales del token de servicio (las da CORE, nunca en Git) |
 | `CORE_JWT_ISSUER` / `CORE_JWT_AUDIENCE` | `CORE_URL` / `uadenet` | Validación local del JWT |
+| `STARTER_CATALOG` | `true` | Modo integrado: precarga un menú con fotos y turnos por sede de Backoffice para hoy y los próximos 3 días, solo donde el admin no cargó nada. `false` lo apaga |
 | `CORS_ORIGINS` | `https://balanced-creation-production-1fb0.up.railway.app,http://localhost:5173` | Orígenes del frontend (separados por coma). Se devuelve el origin exacto con credenciales, nunca `*` |
 | `CORE_GATEWAY_SECRET` | vacío | Secreto de la firma `X-Core-Signature` del gateway (lo da CORE, nunca en Git). Si está, las rutas de usuario solo aceptan requests firmadas por el gateway |
 | `CORE_GATEWAY_MAX_SKEW_MS` | `300000` | Diferencia máxima con `X-Core-Timestamp` (5 minutos) |

@@ -182,7 +182,7 @@ export const openApiDocument = {
     schemas: {
       Money: money,
       Problem: { type: "object", properties: { type: { type: "string" }, title: { type: "string" }, status: { type: "integer" }, code: { type: "string" }, detail: { type: "string" }, instance: { type: "string" }, correlationId: { type: "string" } } },
-      WalletBalance: { type: "object", properties: { userId: { type: "string", format: "uuid" }, amount: { type: "string", example: "12000.00" }, currency: { type: "string", example: "ARS" } } },
+      WalletBalance: { type: "object", properties: { walletId: { type: "string", format: "uuid" }, userId: { type: "string", format: "uuid" }, balance: { type: "string", example: "12000.00" }, currency: { type: "string", example: "ARS" }, updatedAt: { type: "string", format: "date-time" } } },
       Site: { type: "object", properties: { id: { type: "string", format: "uuid" }, name: { type: "string" }, address: { type: "string" }, diningLocationId: { type: "string", nullable: true }, status: { type: "string" } } },
       Rate: { type: "object", properties: { rateType: { type: "string", example: "DINING_RESERVATION" }, amount: { type: "string" }, currency: { type: "string" }, effectiveFrom: { type: "string", format: "date-time" }, source: { type: "string", example: "backoffice" } } },
       Profile: { type: "object", properties: { id: { type: "string", format: "uuid" }, email: { type: "string" }, firstName: { type: "string" }, lastName: { type: "string" }, fullName: { type: "string" }, legajo: { type: "string" }, career: { type: "string" }, roles: { type: "array", items: { type: "string" } }, status: { type: "string" } } },
