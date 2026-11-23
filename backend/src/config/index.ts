@@ -35,6 +35,15 @@ export const config = {
     requestTimeoutMs: Number(process.env.CORE_TIMEOUT_MS ?? 8000)
   },
 
+  // Firma del gateway (CORE, 23/11): cada request que llega por el gateway trae X-Core-Signature,
+  // HMAC-SHA256 en hex de "METODO\nruta\nsub\nX-Correlation-Id\nX-Core-Timestamp".
+  // Es un secreto solo del gateway (no es el client secret ni el de los webhooks).
+  // Si esta configurado, las rutas de usuario exigen la firma; sin el, no se valida.
+  gateway: {
+    signatureSecret: process.env.CORE_GATEWAY_SECRET ?? "",
+    maxClockSkewMs: Number(process.env.CORE_GATEWAY_MAX_SKEW_MS ?? 5 * 60 * 1000)
+  },
+
   // Backoffice se consulta directo (no por el gateway) con el token de servicio de CORE, en sus
   // lecturas internas BO1 (openapi-internas.yaml). Piden el permiso backoffice:read.
   // locations y rates las confirmo Backoffice (05/11), con los mismos filtros que las del portal.

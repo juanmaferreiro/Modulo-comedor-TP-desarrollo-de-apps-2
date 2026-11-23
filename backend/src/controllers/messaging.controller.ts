@@ -17,26 +17,40 @@ export const webhookChallenge = asyncHandler(async (req, res) => {
   res.type("text/plain").send(String(req.query.challenge ?? ""));
 });
 
-// CORE da un secreto por suscripcion: la firma vale si coincide con alguno de los guardados.
-function validSignature(rawBody: Buffer, header: string | undefined, secrets: string[]) {
-  if (!header?.startsWith("sha256=")) return false;
-  const received = Buffer.from(header.slice("sha256=".length));
+// CORE da un secreto por suscripcion. La firma se valida sobre el body crudo, antes de parsear:
+// se busca el secreto que la genero y despues se exige que sea el del eventType del body.
+function signingSecret(rawBody: Buffer, header: string | undefined, secrets: { eventType: string | null; secret: string }[]) {
+  if (!header?.startsWith("sha256=")) return undefined;
+  const received = Buffer.from(header.slice("sha256=".length).trim().toLowerCase());
 
-  return secrets.some((secret) => {
+  return secrets.find(({ secret }) => {
     const expected = Buffer.from(createHmac("sha256", secret).update(rawBody).digest("hex"));
     // Comparacion en tiempo constante.
     return expected.length === received.length && timingSafeEqual(expected, received);
   });
 }
 
+// 401 / 400 no se reintentan en CORE; un error nuestro (5xx) si.
 export const webhookReceive = asyncHandler(async (req, res) => {
-  if (!validSignature(req.rawBody ?? Buffer.alloc(0), req.header("X-UADEnet-Signature"), await webhookSecrets())) {
+  const match = signingSecret(req.rawBody ?? Buffer.alloc(0), req.header("X-UADEnet-Signature"), await webhookSecrets());
+  if (!match) {
     throw new HttpError(401, "WEBHOOK_SIGNATURE_INVALID", "Firma del webhook invalida");
   }
 
-  const result = await inboxService.handleEvent(parse(eventEnvelopeSchema, req.body));
+  const event = parse(eventEnvelopeSchema, req.body);
+
+  if (match.eventType && match.eventType !== event.eventType) {
+    throw new HttpError(401, "WEBHOOK_SIGNATURE_INVALID", "La firma no corresponde a la suscripcion de este eventType");
+  }
+
+  const headerEventId = req.header("X-UADEnet-Event-Id");
+  if (headerEventId && headerEventId !== event.eventId) {
+    throw new HttpError(400, "VALIDATION_ERROR", "X-UADEnet-Event-Id no coincide con el eventId del body");
+  }
+
+  const result = await inboxService.handleEvent(event);
   // Cualquier 2xx confirma la entrega; una reentrega (DUPLICATE) tambien se confirma.
-  res.json({ eventId: req.body.eventId, result });
+  res.json({ eventId: event.eventId, result });
 });
 
 // ---------------------------------------------------------------------------

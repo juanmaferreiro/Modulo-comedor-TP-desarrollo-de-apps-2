@@ -124,6 +124,8 @@ Backend (`backend/.env`):
 | `CORE_URL` | `https://core-api-production-e458.up.railway.app` | CORE (tokens, wallet, eventos) |
 | `CORE_CLIENT_ID` / `CORE_CLIENT_SECRET` | `dining-service` / vacío | Credenciales del token de servicio (las da CORE, nunca en Git) |
 | `CORE_JWT_ISSUER` / `CORE_JWT_AUDIENCE` | `CORE_URL` / `uadenet` | Validación local del JWT |
+| `CORE_GATEWAY_SECRET` | vacío | Secreto de la firma `X-Core-Signature` del gateway (lo da CORE, nunca en Git). Si está, las rutas de usuario solo aceptan requests firmadas por el gateway |
+| `CORE_GATEWAY_MAX_SKEW_MS` | `300000` | Diferencia máxima con `X-Core-Timestamp` (5 minutos) |
 | `PUBLIC_WEBHOOK_URL` | vacío | URL pública de `/internal/v1/webhooks/core-events` para suscribirse a eventos |
 | `CORE_WEBHOOK_SECRET` | vacío | Secreto HMAC extra (los de cada suscripción se guardan en la base) |
 | `EVENTS_TRANSPORT` | `webhook` | `webhook` o `amqp` |
@@ -158,8 +160,11 @@ PORT=8080
 CORE_DATABASE_URL=file:/data/core.db
 CORE_CLIENT_ID=dining-service
 CORE_CLIENT_SECRET=<el que dio CORE>
+CORE_GATEWAY_SECRET=<secreto de la firma del gateway, lo dio CORE>
 PUBLIC_WEBHOOK_URL=https://<dominio del backend>/internal/v1/webhooks/core-events
 ```
+
+Al arrancar, el backend registra en CORE una suscripción por webhook por cada evento que consume y guarda el `secret` de cada una en la base (CORE lo devuelve una sola vez). Si una suscripción ya existía sin secreto guardado, la da de baja y la vuelve a crear.
 
 Backend demo: `INTEGRATION_MODE=demo`, `PORT=8080`, `DEMO_DATABASE_URL=file:/data/demo.db`.
 

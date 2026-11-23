@@ -61,8 +61,10 @@ export async function registerWebhookSubscriptions() {
   }
 }
 
-// Secretos para validar la firma de las entregas: los de cada suscripcion y el de .env.
-export async function webhookSecrets() {
-  const rows = await prisma.webhookSubscription.findMany({ select: { secret: true } });
-  return [...rows.map((row) => row.secret), config.events.webhookSecret].filter(Boolean);
+// Secretos para validar la firma de las entregas: los de cada suscripcion (con su eventType)
+// y el de .env (eventType null: vale para cualquier evento, suscripciones dadas de alta a mano).
+export async function webhookSecrets(): Promise<{ eventType: string | null; secret: string }[]> {
+  const rows = await prisma.webhookSubscription.findMany({ select: { eventType: true, secret: true } });
+  const manual = config.events.webhookSecret ? [{ eventType: null, secret: config.events.webhookSecret }] : [];
+  return [...rows, ...manual].filter((row) => row.secret);
 }
