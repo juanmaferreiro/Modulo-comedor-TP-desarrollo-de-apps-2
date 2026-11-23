@@ -28,6 +28,13 @@ export function startWorker() {
   if (config.events.transport === "amqp" && config.events.amqpUrl) {
     void startAmqpConsumer();
   } else {
-    void registerWebhookSubscriptions();
+    // CORE verifica cada suscripcion con un GET al callback: se espera a que la API este
+    // escuchando y, si alguna falla (ej. WEBHOOK_VERIFICATION_FAILED en pleno deploy), se
+    // reintenta periodicamente. Las que ya tienen secreto guardado se saltean.
+    setTimeout(() => void registerWebhookSubscriptions(), SUBSCRIPTION_FIRST_DELAY_MS);
+    setInterval(() => void registerWebhookSubscriptions(), SUBSCRIPTION_RETRY_MS);
   }
 }
+
+const SUBSCRIPTION_FIRST_DELAY_MS = 15_000;
+const SUBSCRIPTION_RETRY_MS = 5 * 60 * 1000;

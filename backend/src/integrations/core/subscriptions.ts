@@ -54,7 +54,9 @@ export async function registerWebhookSubscriptions() {
 
       let response = await subscribe(eventType, callbackUrl);
       if (response.status === 409) response = await recreate(eventType, callbackUrl);
-      log.info("Suscripcion a evento", { eventType, status: response.status, code: response.body?.code });
+      const fields = { eventType, status: response.status, code: response.body?.code, detail: response.body?.detail };
+      if (response.status === 201) log.info("Suscripcion a evento", fields);
+      else log.error("Suscripcion a evento rechazada (se reintenta en 5 minutos)", fields);
     } catch (error) {
       log.error("No se pudo registrar la suscripcion", { eventType, error: (error as Error).message });
     }

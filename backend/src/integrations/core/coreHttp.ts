@@ -22,7 +22,9 @@ async function serviceToken() {
       });
 
       if (!response.ok) {
-        throw new CoreUnavailableError(`CORE rechazo el token de servicio (${response.status})`);
+        // Se loguea el motivo que da CORE (nunca el secreto) para poder diagnosticar credenciales mal cargadas.
+        const reason = [response.body?.code, response.body?.detail].filter(Boolean).join(": ");
+        throw new CoreUnavailableError(`CORE rechazo el token de servicio (${response.status}${reason ? ` ${reason}` : ""}) clientId=${config.core.clientId}`);
       }
 
       const { accessToken, expiresIn } = response.body as { accessToken: string; expiresIn: number };
