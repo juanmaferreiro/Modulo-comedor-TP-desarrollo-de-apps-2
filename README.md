@@ -131,7 +131,7 @@ Backend (`backend/.env`):
 | `CORE_WEBHOOK_SECRET` | vacío | Secreto HMAC extra (los de cada suscripción se guardan en la base) |
 | `EVENTS_TRANSPORT` | `webhook` | `webhook` o `amqp` |
 | `AMQP_URL` / `AMQP_QUEUE` | vacío / `dining.backoffice-sync.v1` | Consumo por RabbitMQ |
-| `BACKOFFICE_URL` | `https://backend-production-e464.up.railway.app` | Backoffice (se consulta directo, sin el gateway) |
+| `BACKOFFICE_URL` | `https://backend-integracion-41b2dbda.up.railway.app` | Backoffice (se consulta directo, sin el gateway) |
 | `BACKOFFICE_USER_PATH`, `BACKOFFICE_SITES_PATH`, `BACKOFFICE_LOCATIONS_PATH`, `BACKOFFICE_RATES_PATH` | `/internal/v1/...` | Rutas internas de Backoffice |
 | `DINING_PURCHASE_CONCEPT` | `DINING_PURCHASE` | `concept` de las compras |
 | `CORE_DATABASE_URL` / `DEMO_DATABASE_URL` | `file:./core.db` / `file:./demo.db` | Base de cada modo |

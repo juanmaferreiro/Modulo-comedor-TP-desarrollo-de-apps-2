@@ -53,8 +53,10 @@ export const config = {
   // Backoffice se consulta directo (no por el gateway) con el token de servicio de CORE, en sus
   // lecturas internas BO1 (openapi-internas.yaml). Piden el permiso backoffice:read.
   // locations y rates las confirmo Backoffice (05/11), con los mismos filtros que las del portal.
+  // URL de integracion de Backoffice (card #104): la que valida tokens del CORE real.
+  // backend-production-e464 es su despliegue viejo y devuelve 401 a nuestro token.
   backoffice: {
-    url: process.env.BACKOFFICE_URL ?? "https://backend-production-e464.up.railway.app",
+    url: process.env.BACKOFFICE_URL ?? "https://backend-integracion-41b2dbda.up.railway.app",
     userPath: process.env.BACKOFFICE_USER_PATH ?? "/internal/v1/users/{userId}",
     sitesPath: process.env.BACKOFFICE_SITES_PATH ?? "/internal/v1/sites",
     locationsPath: process.env.BACKOFFICE_LOCATIONS_PATH ?? "/internal/v1/locations",
