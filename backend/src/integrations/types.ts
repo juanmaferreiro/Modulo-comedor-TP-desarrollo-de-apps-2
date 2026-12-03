@@ -47,6 +47,8 @@ export type BackofficeSite = {
   address: string;
   diningLocationId?: string | null;
   capacity?: number | null;
+  // Estado del espacio COMEDOR (ACTIVE, MAINTENANCE, ...). undefined = no se pudo saber.
+  diningStatus?: string | null;
   status: string;
 };
 

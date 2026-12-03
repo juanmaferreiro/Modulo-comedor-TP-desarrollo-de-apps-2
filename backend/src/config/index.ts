@@ -65,7 +65,10 @@ export const config = {
     sitesPath: process.env.BACKOFFICE_SITES_PATH ?? "/internal/v1/sites",
     locationsPath: process.env.BACKOFFICE_LOCATIONS_PATH ?? "/internal/v1/locations",
     ratesPath: process.env.BACKOFFICE_RATES_PATH ?? "/internal/v1/rates",
-    cacheTtlMs: Number(process.env.BACKOFFICE_CACHE_TTL_MS ?? 5 * 60 * 1000)
+    cacheTtlMs: Number(process.env.BACKOFFICE_CACHE_TTL_MS ?? 5 * 60 * 1000),
+    // Antes de cobrar o crear turnos se relee la sede; si Backoffice tarda mas que esto,
+    // se sigue con la copia local para no frenar el comedor.
+    freshCheckTimeoutMs: Number(process.env.BACKOFFICE_FRESH_CHECK_TIMEOUT_MS ?? 3000)
   },
 
   events: {

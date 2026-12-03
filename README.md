@@ -133,6 +133,7 @@ Backend (`backend/.env`):
 | `EVENTS_TRANSPORT` | `webhook` | `webhook` o `amqp` |
 | `AMQP_URL` / `AMQP_QUEUE` | vacío / `dining.backoffice-sync.v1` | Consumo por RabbitMQ |
 | `BACKOFFICE_URL` | `https://backend-integracion-41b2dbda.up.railway.app` | Backoffice (se consulta directo, sin el gateway) |
+| `BACKOFFICE_FRESH_CHECK_TIMEOUT_MS` | `3000` | Cuánto se espera la relectura de la sede antes de reservar, comprar o crear turnos; pasado ese tiempo se usa la copia local |
 | `BACKOFFICE_USER_PATH`, `BACKOFFICE_SITES_PATH`, `BACKOFFICE_LOCATIONS_PATH`, `BACKOFFICE_RATES_PATH` | `/internal/v1/...` | Rutas internas de Backoffice |
 | `DINING_PURCHASE_CONCEPT` | `DINING_PURCHASE` | `concept` de las compras |
 | `CORE_DATABASE_URL` / `DEMO_DATABASE_URL` | `file:./core.db` / `file:./demo.db` | Base de cada modo |

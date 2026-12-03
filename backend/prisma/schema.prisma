@@ -136,6 +136,8 @@ model SiteProjection {
   address          String   @default("")
   diningLocationId String?
   capacity         Int?
+  // Estado del espacio COMEDOR de la sede en Backoffice (ACTIVE, MAINTENANCE, ...). null = sin dato.
+  diningStatus     String?
   status           String   @default("ACTIVE")
   updatedAt        DateTime @updatedAt
 }

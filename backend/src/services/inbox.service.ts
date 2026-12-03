@@ -40,13 +40,18 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
     case "backoffice.location.upserted.v1":
       // data: {locationId, siteId, name, capacity, status} y `type` opcional (Backoffice lo suma
       // cuando CORE lo acepte en el catalogo). Sin type no se sabe si es un comedor: se actualiza el
-      // cupo del comedor ya conocido. El nombre de la sede no viene: las sedes se releen por REST.
-      // El status es del espacio, no de la sede: no se copia.
+      // comedor ya conocido. El nombre de la sede no viene: las sedes se releen por REST.
+      // El status es del espacio (el comedor), no de la sede: va a diningStatus, y un comedor que no
+      // esta ACTIVE (ej. MAINTENANCE) no se puede reservar (I-28).
       if (data.type !== undefined && data.type !== DINING_LOCATION_TYPE) return "IGNORED";
 
       await tx.siteProjection.updateMany({
         where: data.type === DINING_LOCATION_TYPE ? { id: String(data.siteId) } : { diningLocationId: String(data.locationId) },
-        data: { diningLocationId: String(data.locationId), capacity: data.capacity ?? null }
+        data: {
+          diningLocationId: String(data.locationId),
+          capacity: data.capacity ?? null,
+          ...(data.status ? { diningStatus: String(data.status) } : {})
+        }
       });
       return "PROCESSED";
 

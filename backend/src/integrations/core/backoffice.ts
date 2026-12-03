@@ -39,6 +39,7 @@ function toSite(raw: any, dining: Map<string, any> | null): BackofficeSite {
     address: String(raw.address ?? ""),
     diningLocationId: dining ? location?.locationId ?? null : undefined,
     capacity: dining ? location?.capacity ?? null : undefined,
+    diningStatus: dining ? location?.status ?? null : undefined,
     status: String(raw.status ?? "ACTIVE")
   };
 }
@@ -76,13 +77,19 @@ export const coreBackoffice: BackofficeGateway = {
   },
 
   async fetchSites() {
+    // Los comedores en cualquier estado: uno en MAINTENANCE tiene que verse para no reservarlo.
     const [sites, locations] = await Promise.all([
       getAll(config.backoffice.sitesPath),
-      getAll(config.backoffice.locationsPath, { type: DINING_LOCATION_TYPE, status: "ACTIVE" })
+      getAll(config.backoffice.locationsPath, { type: DINING_LOCATION_TYPE })
     ]);
     if (!sites) return [];
 
-    const dining = locations && new Map(locations.map((location) => [String(location.siteId), location]));
+    // Un comedor por sede (acuerdo con Backoffice). Si hubiera mas de uno, manda el activo.
+    const dining = locations && new Map<string, any>();
+    for (const location of locations ?? []) {
+      const current = dining!.get(String(location.siteId));
+      if (!current || (current.status !== "ACTIVE" && location.status === "ACTIVE")) dining!.set(String(location.siteId), location);
+    }
     return sites.map((site) => toSite(site, dining));
   },
 
