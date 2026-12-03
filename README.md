@@ -40,6 +40,12 @@ Para comprobar que anda, abrí http://localhost:4001/health/ready (tiene que res
 
 ### 3. Levantar el frontend
 
+El portal ya no tiene selector de modo: siempre entra por el gateway de `VITE_CORE_GATEWAY_URL`. Para usarlo contra el backend demo, que responde las mismas rutas (`/api/v1/auth/*`, `/api/v1/wallets/me` y `/api/v1/dining/*`), creá `frontend/.env` con:
+
+```
+VITE_CORE_GATEWAY_URL=http://localhost:4001
+```
+
 En otra terminal:
 
 ```bash
@@ -48,7 +54,7 @@ npm install
 npm run dev           # http://localhost:5173
 ```
 
-Abrí http://localhost:5173, elegí la pestaña **Demo** y entrá con uno de los usuarios preseteados.
+Abrí http://localhost:5173 y entrá con uno de los usuarios de la demo.
 
 ### Usuarios de la demo
 
@@ -109,7 +115,7 @@ backend/
   scripts/start.mjs arranque en producción (migra y levanta)
 frontend/
   src/main.tsx      portal (React)
-  src/api.ts        cliente HTTP (modo integrado o demo)
+  src/api.ts        cliente HTTP (todo por el gateway de UADEnet)
 docs/               arquitectura, PDF de entrega y pedidos a otros equipos
 ```
 
@@ -146,7 +152,6 @@ Frontend (se leen al compilar):
 | Variable | Default |
 |---|---|
 | `VITE_CORE_GATEWAY_URL` | En el build publicado: `https://core-api-production-e458.up.railway.app`. En `npm run dev`: `http://localhost:4000` (indicarla en `frontend/.env` para usar otro gateway) |
-| `VITE_DEMO_API_URL` | `http://localhost:4001` |
 
 ## Despliegue en Railway
 
@@ -174,7 +179,7 @@ Al arrancar, el backend registra en CORE una suscripción por webhook por cada e
 
 Backend demo: `INTEGRATION_MODE=demo`, `PORT=8080`, `DEMO_DATABASE_URL=file:/data/demo.db`.
 
-Frontend: `PORT=8080`, `VITE_CORE_GATEWAY_URL=https://core-api-production-e458.up.railway.app` y, si hay backend demo, `VITE_DEMO_API_URL=https://<dominio del backend demo>`.
+Frontend: `PORT=8080` y `VITE_CORE_GATEWAY_URL=https://core-api-production-e458.up.railway.app`. El portal publicado no tiene acceso a la demo.
 
 El arranque (`npm run start:railway`) aplica las migraciones y levanta la API. Healthcheck: `/health/ready`.
 
@@ -228,7 +233,7 @@ Con `reason: "NO_SHOW"`, CORE le manda al alumno una notificación de que la res
 
 ## Problemas comunes
 
-- **"La API demo no responde" en el login:** el backend demo no está corriendo. Levantalo con `npm run dev:demo` en `backend`.
+- **"No se pudo conectar con UADEnet" en el login local:** revisá `VITE_CORE_GATEWAY_URL` en `frontend/.env` y que ese backend esté corriendo (para la demo, `npm run dev:demo` en `backend`).
 - **Error de Prisma al arrancar:** corré `npm run db:setup` en `backend`. Si dice `EPERM`, cerrá los servidores del backend y volvé a correrlo.
 - **El puerto ya está en uso:** cambiá `PORT` (backend) o usá `npm run dev -- --port 5174` (frontend).
 

@@ -55,7 +55,7 @@ export async function currentRate(siteId?: string | null) {
   const rate = (siteId ? await latestEffective(siteId) : null) ?? await latestEffective(GLOBAL);
 
   if (!rate) {
-    throw new HttpError(503, "DINING_RATE_UNAVAILABLE", "El costo de la reserva todavia no fue informado por Backoffice");
+    throw new HttpError(503, "DINING_RATE_UNAVAILABLE", "El costo de la reserva todavía no está disponible. Probá de nuevo en unos minutos.");
   }
 
   return rate;
