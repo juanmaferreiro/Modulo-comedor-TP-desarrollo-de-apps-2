@@ -107,7 +107,7 @@ const diningPaths = {
       200: ok("Retirado", { type: "object", properties: { purchase: ref("Purchase") } }),
       404: problem("DINING_PICKUP_NOT_FOUND"),
       409: problem("DINING_PURCHASE_ALREADY_PICKED_UP"),
-      422: problem("DINING_PICKUP_WRONG_SITE | DINING_PICKUP_NOT_YET")
+      422: problem("DINING_PICKUP_WRONG_SITE")
     }, { parameters: [uuidParam("id")], requestBody: { content: json({ type: "object", required: ["siteId"], properties: { siteId: { type: "string", format: "uuid" } } }) } })
   },
   "/admin/dashboard": { get: op("Admin", "Metricas del dia", { 200: ok("Metricas", { type: "object" }) }, { parameters: siteDate }) },

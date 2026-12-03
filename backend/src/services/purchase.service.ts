@@ -3,7 +3,7 @@ import { WALLET_CONCEPTS } from "../config";
 import { integrations } from "../integrations";
 import { prisma } from "../lib/prisma";
 import { PurchasePayload } from "../schemas";
-import { isWithinBookingWindow, outsideWindowMessage, parseDate, toDateInput, todayInput } from "../utils/dates";
+import { isWithinBookingWindow, outsideWindowMessage, parseDate, toDateInput } from "../utils/dates";
 import { AuthUser, HttpError } from "../utils/http";
 import { money, toAmount } from "../utils/money";
 import { DINING_EVENTS, enqueue } from "./outbox.service";
@@ -83,7 +83,7 @@ export async function createPurchase(user: AuthUser, data: PurchasePayload) {
     throw new HttpError(404, "DINING_PRODUCT_NOT_FOUND", "Uno o mas productos no existen o no estan disponibles en esta sede");
   }
 
-  // El pedido se retira el dia del menu, asi que todos los productos tienen que ser del mismo dia.
+  // Un pedido es del menu de un solo dia (pickupDate), asi que todos los productos tienen que ser de ese dia.
   const menuDates = new Set(menuItems.map((item) => toDateInput(item.menu.date)));
   if (menuDates.size > 1) {
     throw new HttpError(422, "DINING_MIXED_MENU_DATES", "Todos los productos del pedido tienen que ser del menu del mismo dia");
@@ -219,8 +219,8 @@ export async function listUserPurchases(userId: string, limit: number, offset: n
 }
 
 // ---------------------------------------------------------------------------
-// Retiro de pedidos (admin). Se retira con el codigo, en la sede donde se compro,
-// desde el dia del menu. El retiro no mueve plata: el cobro ya se hizo al comprar.
+// Retiro de pedidos (admin). Se retira con el codigo, en la sede donde se compro, desde
+// el momento de la compra. El retiro no mueve plata ni stock: los dos se descuentan al comprar.
 // ---------------------------------------------------------------------------
 
 async function serializeForAdmin(purchases: PurchaseWithItems[]) {
@@ -276,10 +276,7 @@ export async function registerPickup(purchaseId: string, siteId: string, validat
     throw new HttpError(409, "DINING_PURCHASE_ALREADY_PICKED_UP", "Este pedido ya fue retirado");
   }
 
-  if (purchase.pickupDate > parseDate(todayInput())) {
-    const [year, month, day] = toDateInput(purchase.pickupDate).split("-");
-    throw new HttpError(422, "DINING_PICKUP_NOT_YET", `Este pedido es del menu del ${day}/${month}/${year} y se retira a partir de ese dia`);
-  }
+  // El pedido se puede retirar desde que se compra, cualquier dia (no hace falta esperar al dia del menu).
 
   // Condicionado a pickedUpAt null: si dos puestos confirman a la vez, solo uno lo registra.
   const { count } = await prisma.purchase.updateMany({

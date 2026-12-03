@@ -820,7 +820,7 @@ function App() {
                   <div className="purchase-head"><div><strong>{purchase.site?.name ?? "Comedor"}</strong><small>{formatDateTime(purchase.createdAt)}</small></div><div className="purchase-total"><b>{formatMoney(purchase.total)}</b>{purchase.pickup && <span className={purchase.pickup.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(purchase.pickup)}</span>}</div></div>
                   <div className="tag-list">{purchase.items.map((item) => <span key={item.id}>{item.quantity}× {item.name}</span>)}</div>
                   {purchase.pickup?.status === "PENDING" && purchase.pickup.code && (
-                    <div className="code-box pickup-code"><p className="eyebrow">Código de retiro</p><strong>{purchase.pickup.code.split("").join(" ")}</strong><small>Presentalo en el comedor de {purchase.site?.name ?? "la sede donde compraste"} para retirar tu pedido, desde el {formatDate(purchase.pickup.date)}. Solo se entrega en esa sede.</small></div>
+                    <div className="code-box pickup-code"><p className="eyebrow">Código de retiro</p><strong>{purchase.pickup.code.split("").join(" ")}</strong><small>Presentalo en el comedor de {purchase.site?.name ?? "la sede donde compraste"} para retirar tu pedido. Ya lo podés retirar; solo se entrega en esa sede.</small></div>
                   )}
                   {purchase.pickup?.status === "PICKED_UP" && purchase.pickup.pickedUpAt && <small className="muted pickup-done"><Icon name="check" /> Retirado el {formatDateTime(purchase.pickup.pickedUpAt)}</small>}
                 </article>
@@ -896,7 +896,7 @@ function App() {
             <div className="hero hero-compact">
               <p className="eyebrow">Operación</p>
               <h1>Retiro de pedidos</h1>
-              <p className="hero-sub">Cada pedido se entrega con su código de retiro, solo en la sede donde se compró y desde el día de su menú.</p>
+              <p className="hero-sub">Cada pedido se entrega con su código de retiro, solo en la sede donde se compró. Se puede retirar desde el momento de la compra.</p>
               <div className="hero-controls">
                 {siteSelect}
                 <label>Día del menú<input type="date" min={minBookingDate} max={maxBookingDate} value={date} onChange={(event) => changeDate(event.target.value)} /></label>
@@ -917,7 +917,6 @@ function App() {
               {pickupFeedback && <p className={pickupFeedback.kind === "ok" ? "feedback feedback-ok" : "feedback feedback-error"}><Icon name={pickupFeedback.kind === "ok" ? "check" : "x"} />{pickupFeedback.text}</p>}
               {pickupFound && pickupFound.pickup && (() => {
                 const pickup = pickupFound.pickup;
-                const tooEarly = pickup.date > minBookingDate;
                 return (
                   <div className="found-card">
                     <div className="found-head"><div><strong>{pickupFound.user?.fullName}</strong><small>{pickupFound.user?.email}</small></div><span className={pickup.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(pickup)}</span></div>
@@ -929,8 +928,7 @@ function App() {
                     </div>
                     <div className="modal-list">{pickupFound.items.map((item) => <div key={item.id}><span>{item.quantity}× {item.name}</span><strong>{formatMoney(item.subtotal)}</strong></div>)}</div>
                     {pickup.status === "PICKED_UP" && pickup.pickedUpAt && <small className="muted">Retirado el {formatDateTime(pickup.pickedUpAt)}.</small>}
-                    {pickup.status === "PENDING" && tooEarly && <small className="text-red">Este pedido es del menú del {formatDate(pickup.date)}: se entrega a partir de ese día.</small>}
-                    <button className="btn btn-primary btn-block" disabled={pickup.status !== "PENDING" || tooEarly} onClick={() => confirmPickup(pickupFound)}>{pickup.status === "PICKED_UP" ? "Pedido ya retirado" : "Confirmar retiro"}</button>
+                    <button className="btn btn-primary btn-block" disabled={pickup.status !== "PENDING"} onClick={() => confirmPickup(pickupFound)}>{pickup.status === "PICKED_UP" ? "Pedido ya retirado" : "Confirmar retiro"}</button>
                   </div>
                 );
               })()}
@@ -951,7 +949,7 @@ function App() {
                     <span className="mono strong">{purchase.pickup?.code}</span>
                     <span className="muted">{purchase.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")}</span>
                     <span><b className={purchase.pickup?.status === "PICKED_UP" ? "status-pill status-attended" : "status-pill"}>{pickupLabel(purchase.pickup)}</b></span>
-                    <span>{purchase.pickup?.status === "PICKED_UP" ? <b className="text-green"><Icon name="check" /> Retirado</b> : <button className="link-button" disabled={(purchase.pickup?.date ?? "") > minBookingDate} title={(purchase.pickup?.date ?? "") > minBookingDate ? "Todavía no es el día del pedido" : undefined} onClick={() => confirmPickup(purchase)}>Entregar</button>}</span>
+                    <span>{purchase.pickup?.status === "PICKED_UP" ? <b className="text-green"><Icon name="check" /> Retirado</b> : <button className="link-button" onClick={() => confirmPickup(purchase)}>Entregar</button>}</span>
                   </div>
                 ))}
                 {pickupVisible.length === 0 && <p className="empty">No hay pedidos para mostrar.</p>}

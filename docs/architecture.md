@@ -108,7 +108,7 @@ Corre al arrancar y cada 15 minutos, asi se agrega el dia nuevo de la ventana de
 
 1. El usuario ve su codigo de retiro en "Mis compras".
 2. En "Retiro de pedidos" el admin elige su sede, ingresa el codigo (`GET /admin/purchases/by-code`) y confirma la entrega (`POST /admin/purchases/{id}/pickup` con su `siteId`).
-3. Reglas: el pedido se entrega solo en la sede donde se compro (`422 DINING_PICKUP_WRONG_SITE`), a partir del dia de su menu (`422 DINING_PICKUP_NOT_YET`) y una sola vez (`409 DINING_PURCHASE_ALREADY_PICKED_UP`, con un `updateMany` condicionado a `pickedUpAt = null`).
+3. Reglas: el pedido se entrega solo en la sede donde se compro (`422 DINING_PICKUP_WRONG_SITE`), desde el momento de la compra (cualquier dia) y una sola vez (`409 DINING_PURCHASE_ALREADY_PICKED_UP`, con un `updateMany` condicionado a `pickedUpAt = null`).
 4. El retiro no mueve plata (el cobro ya se hizo al comprar) y no publica eventos: no hay un evento de retiro en el catalogo de CORE.
 
 ## Eventos
