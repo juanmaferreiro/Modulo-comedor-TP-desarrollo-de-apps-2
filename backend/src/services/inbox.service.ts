@@ -26,8 +26,15 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
 
   switch (event.eventType) {
     case "backoffice.rate.changed.v1":
+      // data: {rateType, amount, currency, effectiveFrom} y siteId opcional (ambito POR_SEDE).
+      // Con siteId es la tarifa de esa sede: no pisa la global ni la de otras sedes.
       if (data.rateType !== DINING_RATE_TYPE) return "IGNORED";
-      await saveRate(String(data.amount), String(data.currency ?? "ARS"), String(data.effectiveFrom ?? event.occurredAt), tx);
+      await saveRate({
+        siteId: data.siteId ? String(data.siteId) : null,
+        amount: String(data.amount),
+        currency: String(data.currency ?? "ARS"),
+        effectiveFrom: String(data.effectiveFrom ?? event.occurredAt)
+      }, tx);
       return "PROCESSED";
 
     case "backoffice.location.upserted.v1":

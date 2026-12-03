@@ -52,6 +52,8 @@ export type BackofficeSite = {
 
 export type BackofficeRate = {
   rateType: string;
+  // null = tarifa global; si no, la tarifa propia de esa sede (ambito POR_SEDE).
+  siteId: string | null;
   amount: string;
   currency: string;
   effectiveFrom: string;
@@ -60,7 +62,8 @@ export type BackofficeRate = {
 export interface BackofficeGateway {
   fetchUser(userId: string): Promise<BackofficeUser | null>;
   fetchSites(): Promise<BackofficeSite[]>;
-  fetchDiningRate(): Promise<BackofficeRate | null>;
+  // Todas las tarifas DINING_RESERVATION: la global y las de cada sede. null si Backoffice no responde.
+  fetchDiningRates(): Promise<BackofficeRate[] | null>;
 }
 
 export type EventEnvelope = {

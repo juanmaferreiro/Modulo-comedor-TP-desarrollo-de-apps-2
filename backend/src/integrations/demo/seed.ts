@@ -22,7 +22,7 @@ export async function ensureDemoData() {
   }
 
   await prisma.rateProjection.upsert({
-    where: { rateType_effectiveFrom: { rateType: DEMO_RATE.rateType, effectiveFrom: new Date(DEMO_RATE.effectiveFrom) } },
+    where: { rateType_siteId_effectiveFrom: { rateType: DEMO_RATE.rateType, siteId: "", effectiveFrom: new Date(DEMO_RATE.effectiveFrom) } },
     create: { rateType: DEMO_RATE.rateType, amountCents: 150000, currency: DEMO_RATE.currency, effectiveFrom: new Date(DEMO_RATE.effectiveFrom) },
     update: {}
   });

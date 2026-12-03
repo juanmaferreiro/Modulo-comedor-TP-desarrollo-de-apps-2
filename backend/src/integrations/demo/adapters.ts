@@ -56,8 +56,8 @@ export const demoBackoffice: BackofficeGateway = {
     return DEMO_SITES.map((site) => ({ ...site }));
   },
 
-  async fetchDiningRate() {
-    return { ...DEMO_RATE };
+  async fetchDiningRates() {
+    return [{ ...DEMO_RATE, siteId: null }];
   }
 };
 

@@ -33,7 +33,7 @@ export async function occupiedSeats(slotId: string) {
 // El costo de la reserva sale de la tarifa vigente de Backoffice y se muestra antes de reservar.
 export async function listSlots(siteId: string, date: string, onlyActive: boolean) {
   const [rate, slots] = await Promise.all([
-    currentRate(),
+    currentRate(siteId),
     prisma.diningSlot.findMany({
       where: { ...(onlyActive ? { active: true } : {}), siteId, date: parseDate(date) },
       orderBy: { startTime: "asc" }

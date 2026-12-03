@@ -87,8 +87,8 @@ export async function createReservation(user: AuthUser, slotId: string) {
     throw new HttpError(422, "DINING_SLOT_FULL", "No hay cupo disponible");
   }
 
-  // El costo lo define Backoffice y queda congelado en la reserva.
-  const rate = await currentRate();
+  // El costo lo define Backoffice (la tarifa de esta sede o la global) y queda congelado en la reserva.
+  const rate = await currentRate(slot.siteId);
 
   // Deja registrado el perfil (Backoffice) para mostrar nombre y mail en el control de asistencia.
   await getProfile(user);

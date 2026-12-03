@@ -140,15 +140,18 @@ model SiteProjection {
   updatedAt        DateTime @updatedAt
 }
 
+// La tarifa de la reserva es POR_SEDE en Backoffice: hay una global y puede haber una por sede.
+// siteId "" = global (no se usa null porque SQLite no hace cumplir el unique con NULL).
 model RateProjection {
   id            String   @id @default(uuid())
   rateType      String
+  siteId        String   @default("")
   amountCents   Int
   currency      String
   effectiveFrom DateTime
   receivedAt    DateTime @default(now())
 
-  @@unique([rateType, effectiveFrom])
+  @@unique([rateType, siteId, effectiveFrom])
 }
 
 model UserProfileProjection {

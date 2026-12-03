@@ -10,8 +10,10 @@ export const listSites = asyncHandler(async (_req, res) => {
   res.json(list(sites.map(siteService.serializeSite)));
 });
 
-export const currentRate = asyncHandler(async (_req, res) => {
-  res.json(await rateService.currentRateResponse());
+// ?siteId= devuelve la tarifa que se cobra en esa sede (la propia o la global).
+export const currentRate = asyncHandler(async (req, res) => {
+  const siteId = typeof req.query.siteId === "string" && req.query.siteId ? req.query.siteId : null;
+  res.json(await rateService.currentRateResponse(siteId));
 });
 
 export const myProfile = asyncHandler(async (req, res) => {

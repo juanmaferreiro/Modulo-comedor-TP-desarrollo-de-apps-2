@@ -86,17 +86,20 @@ export const coreBackoffice: BackofficeGateway = {
     return sites.map((site) => toSite(site, dining));
   },
 
-  // Sin history devuelve la version vigente; la global (siteId null) tiene prioridad.
-  async fetchDiningRate() {
-    const body = await get(config.backoffice.ratesPath, { rateType: DINING_RATE_TYPE });
-    const rates = items(body);
-    const rate = rates.find((candidate) => !candidate.siteId) ?? rates[0];
-    if (!rate?.amount) return null;
-    return {
-      rateType: String(rate.rateType ?? DINING_RATE_TYPE),
-      amount: String(rate.amount),
-      currency: String(rate.currency ?? "ARS"),
-      effectiveFrom: String(rate.effectiveFrom ?? new Date(0).toISOString())
-    };
+  // La tarifa es POR_SEDE: viene la global (siteId null) y una por cada sede que tenga la suya.
+  // Se devuelven todas; cual se cobra lo decide rate.service segun la sede del turno.
+  async fetchDiningRates() {
+    const rates = await getAll(config.backoffice.ratesPath, { rateType: DINING_RATE_TYPE });
+    if (!rates) return null;
+
+    return rates
+      .filter((rate) => rate?.amount !== undefined && rate?.amount !== null)
+      .map((rate) => ({
+        rateType: String(rate.rateType ?? DINING_RATE_TYPE),
+        siteId: rate.siteId ? String(rate.siteId) : null,
+        amount: String(rate.amount),
+        currency: String(rate.currency ?? "ARS"),
+        effectiveFrom: String(rate.effectiveFrom ?? new Date(0).toISOString())
+      }));
   }
 };

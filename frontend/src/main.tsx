@@ -5,7 +5,7 @@ import "./styles.css";
 
 type Profile = { id: string; email: string; firstName: string; lastName: string; fullName: string; legajo: string | null; career: string | null; roles: string[] };
 type Site = { id: string; name: string; address: string };
-type Rate = Money & { rateType: string; effectiveFrom: string; source: string };
+type Rate = Money & { rateType: string; effectiveFrom: string; siteId: string | null; source: string };
 type MenuItem = { id: string; menuId: string; name: string; description: string; category: string; price: Money; imageUrl: string; available: boolean; stock: number; soldOut: boolean };
 type Menu = { id: string; siteId: string; date: string; title: string; active: boolean; items?: MenuItem[] };
 type Slot = { id: string; siteId: string; date: string; startTime: string; endTime: string; capacity: number; active: boolean; availableSeats: number; reservationCost: Money };
@@ -291,18 +291,15 @@ function App() {
     if (!sessionUser) return;
 
     try {
-      const [profileData, siteData, rateData] = await Promise.all([
+      const [profileData, siteData] = await Promise.all([
         // Consumimos los datos del usuario para el perfil (modulo Backoffice)
         api<Profile>(dining("/profile/me")),
         // Consumimos las sedes disponibles (modulo Backoffice)
-        api<Paged<Site>>(dining("/sites")),
-        // Consumimos el monto de la reserva (modulo Backoffice)
-        api<Rate>(dining("/rates/current")).catch(() => null)
+        api<Paged<Site>>(dining("/sites"))
       ]);
 
       setProfile(profileData);
       setSites(siteData.items);
-      setRate(rateData);
 
       const activeSite = siteData.items.some((site) => site.id === siteId) ? siteId : siteData.items[0]?.id ?? "";
       if (activeSite !== siteId) {
@@ -312,13 +309,16 @@ function App() {
       if (!activeSite) return;
 
       const query = `siteId=${activeSite}&date=${date}`;
-      const [menuData, slotData, reservationData, purchaseData] = await Promise.all([
+      const [menuData, slotData, reservationData, purchaseData, rateData] = await Promise.all([
         api<{ menu: Menu }>(dining(`/menus?${query}`)).catch(() => ({ menu: { items: [] as MenuItem[] } as Menu })),
         api<Paged<Slot>>(dining(`/slots?${query}`)).catch(() => ({ items: [] as Slot[] })),
         api<Paged<Reservation>>(dining("/reservations/me?limit=50")),
-        api<Paged<Purchase>>(dining("/purchases/me?limit=50"))
+        api<Paged<Purchase>>(dining("/purchases/me?limit=50")),
+        // Consumimos el monto de la reserva (modulo Backoffice): es por sede, con la global de respaldo
+        api<Rate>(dining(`/rates/current?siteId=${activeSite}`)).catch(() => null)
       ]);
 
+      setRate(rateData);
       setItems(menuData.menu.items ?? []);
       setSlots(slotData.items);
       setReservations(reservationData.items);
