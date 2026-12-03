@@ -12,17 +12,66 @@ try {
 }
 
 const mode = (process.env.INTEGRATION_MODE ?? "core") as IntegrationMode;
-const coreUrl = process.env.CORE_URL ?? "https://core-api-production-e458.up.railway.app";
 
 if (mode !== "core" && mode !== "demo") {
   throw new Error(`INTEGRATION_MODE invalido: ${mode}. Usar "core" o "demo".`);
 }
 
+// W-36: los defaults de CORE y Backoffice son los de produccion, que comparten todos los grupos.
+// Solo se usan cuando el backend corre en Railway; fuera de Railway, el modo integrado exige
+// las variables para que un arranque local sin .env no cree reservas, debitos ni eventos reales.
+// En modo demo no se usan (CORE y Backoffice son simulados).
+const onRailway = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
+
+function integrationUrl(variable: string, productionUrl: string) {
+  const value = process.env[variable];
+  if (value) return value;
+  if (mode === "demo") return "http://localhost/demo-no-usa-esta-url";
+  if (onRailway) return productionUrl;
+  throw new Error(`Falta ${variable}. En modo integrado fuera de Railway hay que indicarla en backend/.env (por ejemplo ${productionUrl}, que es el entorno compartido) o usar el modo demo.`);
+}
+
+const coreUrl = integrationUrl("CORE_URL", "https://core-api-production-e458.up.railway.app");
+const backofficeUrl = integrationUrl("BACKOFFICE_URL", "https://backend-integracion-41b2dbda.up.railway.app");
+
+// URL publica de esta API (Swagger). Si no esta, se deriva de PUBLIC_WEBHOOK_URL.
+function publicApiUrl(port: number) {
+  if (process.env.PUBLIC_API_URL) return process.env.PUBLIC_API_URL.replace(/\/$/, "");
+  try {
+    if (process.env.PUBLIC_WEBHOOK_URL) return new URL(process.env.PUBLIC_WEBHOOK_URL).origin;
+  } catch {
+    // URL invalida: se usa la local.
+  }
+  return `http://localhost:${port}`;
+}
+
+const port = Number(process.env.PORT ?? (mode === "demo" ? 4001 : 4000));
+
+function moduleList(variable: string, fallback: string) {
+  return (process.env[variable] ?? fallback).split(",").map((name) => name.trim()).filter(Boolean);
+}
+
+// amqplib 0.10 negocia frame_max 4096 y RabbitMQ >= 4.1 exige 8192 (W-49): se agrega si falta.
+function withFrameMax(url: string) {
+  if (!url || /[?&]frameMax=/.test(url)) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}frameMax=8192`;
+}
+
 export const config = {
   mode,
-  port: Number(process.env.PORT ?? (mode === "demo" ? 4001 : 4000)),
+  port,
+  publicUrl: publicApiUrl(port),
   serviceName: "dining-service",
   sourceModule: "dining",
+
+  // W-29: modulos que pueden usar cada grupo de rutas internas (nombre del token de servicio,
+  // sin "service:" ni "-service"). Se cambian por variable sin tocar codigo.
+  internalAccess: {
+    // Turnos de un usuario y relectura de reservas: portales de Alumnos (G1) y Docente (G2) y Analitica (G7).
+    calendar: moduleList("INTERNAL_CALENDAR_SERVICES", "student,teacher,analytics"),
+    // Facturacion y relectura de compras: Analitica (G7).
+    billing: moduleList("INTERNAL_BILLING_SERVICES", "analytics")
+  },
 
   core: {
     // URL de CORE: tokens, wallet y eventos pasan siempre por aca.
@@ -60,7 +109,7 @@ export const config = {
   // URL de integracion de Backoffice (card #104): la que valida tokens del CORE real.
   // backend-production-e464 es su despliegue viejo y devuelve 401 a nuestro token.
   backoffice: {
-    url: process.env.BACKOFFICE_URL ?? "https://backend-integracion-41b2dbda.up.railway.app",
+    url: backofficeUrl,
     userPath: process.env.BACKOFFICE_USER_PATH ?? "/internal/v1/users/{userId}",
     sitesPath: process.env.BACKOFFICE_SITES_PATH ?? "/internal/v1/sites",
     locationsPath: process.env.BACKOFFICE_LOCATIONS_PATH ?? "/internal/v1/locations",
@@ -78,7 +127,7 @@ export const config = {
     // Este solo hace falta para suscripciones dadas de alta a mano.
     webhookSecret: process.env.CORE_WEBHOOK_SECRET ?? "",
     publicWebhookUrl: process.env.PUBLIC_WEBHOOK_URL ?? "",
-    amqpUrl: process.env.AMQP_URL ?? "",
+    amqpUrl: withFrameMax(process.env.AMQP_URL ?? ""),
     amqpQueue: process.env.AMQP_QUEUE ?? "dining.backoffice-sync.v1",
     outboxIntervalMs: Number(process.env.OUTBOX_INTERVAL_MS ?? 5000)
   },

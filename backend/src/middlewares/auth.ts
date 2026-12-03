@@ -69,18 +69,34 @@ export function requireDiningAdmin(req: AuthRequest, _res: Response, next: NextF
   next();
 }
 
+// "service:analytics", "analytics-service" o "analytics" -> "analytics".
+function moduleName(service: string) {
+  return service.trim().toLowerCase().replace(/^service:/, "").replace(/-service$/, "");
+}
+
 // Otro modulo llamando con su token de servicio (endpoints /internal/v1/*).
-export const requireService = asyncHandler(async (req, _res, next) => {
-  const service = await integrations.tokens.verifyService(bearer(req));
-  const declared = req.header("X-Service-Name");
+// W-29: CORE le pone el mismo aud a todos los tokens de servicio, asi que ademas de validar el
+// token se exige que el modulo este en la lista de la ruta (config.internalAccess).
+export function requireService(allowed: readonly string[]) {
+  const allowedModules = new Set(allowed.map(moduleName));
 
-  if (declared && declared.replace(/-service$/, "") !== service) {
-    throw new HttpError(403, "FORBIDDEN", "X-Service-Name no coincide con el token");
-  }
+  return asyncHandler(async (req, _res, next) => {
+    const service = moduleName(await integrations.tokens.verifyService(bearer(req)));
+    const declared = req.header("X-Service-Name");
 
-  req.service = service;
-  next();
-});
+    if (declared && moduleName(declared) !== service) {
+      throw new HttpError(403, "FORBIDDEN", "X-Service-Name no coincide con el token");
+    }
+
+    if (!allowedModules.has(service)) {
+      log.error("Modulo sin acceso a una ruta interna", { service, path: req.originalUrl.split("?")[0] });
+      throw new HttpError(403, "FORBIDDEN", `El modulo ${service} no tiene acceso a esta ruta`);
+    }
+
+    req.service = service;
+    next();
+  });
+}
 
 // Solo existe en modo demo (CORE simulado y herramientas para la presentacion).
 export function demoOnly(_req: AuthRequest, _res: Response, next: NextFunction) {

@@ -5,6 +5,8 @@ import { prisma } from "../lib/prisma";
 import { log } from "../utils/context";
 import { isWithinBookingWindow, outsideWindowMessage, parseDate, slotInstant, toDateInput } from "../utils/dates";
 import { AuthUser, HttpError } from "../utils/http";
+import { withLock } from "../utils/lock";
+import { Prisma } from "@prisma/client";
 import { money, toAmount } from "../utils/money";
 import { DINING_EVENTS, enqueue } from "./outbox.service";
 import { getProfile, profilesById } from "./profile.service";
@@ -78,15 +80,6 @@ export async function createReservation(user: AuthUser, slotId: string) {
 
   const site = await getActiveSite(slot.siteId);
 
-  const ownActive = await prisma.reservation.count({ where: { userId: user.id, slotId: slot.id, status: { in: SEAT_HOLDING_STATUSES } } });
-  if (ownActive >= MAX_RESERVATIONS_PER_SLOT) {
-    throw new HttpError(409, "DINING_RESERVATION_LIMIT", `No podes tener mas de ${MAX_RESERVATIONS_PER_SLOT} reservas activas en el mismo turno`);
-  }
-
-  if (await occupiedSeats(slot.id) >= slot.capacity) {
-    throw new HttpError(422, "DINING_SLOT_FULL", "No hay cupo disponible");
-  }
-
   // El costo lo define Backoffice (la tarifa de esta sede o la global) y queda congelado en la reserva.
   const rate = await currentRate(slot.siteId);
 
@@ -94,15 +87,29 @@ export async function createReservation(user: AuthUser, slotId: string) {
   await getProfile(user);
 
   // 1) Reserva pendiente de pago: necesitamos su id para la externalReference.
-  const reservation = await prisma.reservation.create({
-    data: {
-      userId: user.id,
-      slotId: slot.id,
-      checkInCode: await newCheckInCode(),
-      costCents: rate.amountCents,
-      currency: rate.currency,
-      paymentIdempotencyKey: randomUUID()
+  // W-51: el tope por persona y el cupo se chequean y se ocupan de a una reserva por turno.
+  // Si no, dos pedidos simultaneos ven el mismo lugar libre y entran los dos (y se cobran).
+  // La reserva PENDING_PAYMENT ya ocupa el lugar, asi que el cobro puede ir fuera del lock.
+  const reservation = await withLock(`slot:${slot.id}`, async () => {
+    const ownActive = await prisma.reservation.count({ where: { userId: user.id, slotId: slot.id, status: { in: SEAT_HOLDING_STATUSES } } });
+    if (ownActive >= MAX_RESERVATIONS_PER_SLOT) {
+      throw new HttpError(409, "DINING_RESERVATION_LIMIT", `No podes tener mas de ${MAX_RESERVATIONS_PER_SLOT} reservas activas en el mismo turno`);
     }
+
+    if (await occupiedSeats(slot.id) >= slot.capacity) {
+      throw new HttpError(422, "DINING_SLOT_FULL", "No hay cupo disponible");
+    }
+
+    return prisma.reservation.create({
+      data: {
+        userId: user.id,
+        slotId: slot.id,
+        checkInCode: await newCheckInCode(),
+        costCents: rate.amountCents,
+        currency: rate.currency,
+        paymentIdempotencyKey: randomUUID()
+      }
+    });
   });
 
   // 2) Debito en CORE. Si falla, la reserva queda PAYMENT_FAILED y libera el lugar.
@@ -238,7 +245,7 @@ export async function processRefund(reservationId: string) {
   try {
     refund = await integrations.wallet.reverse({
       transactionId: reservation.transactionId,
-      reason: "Usuario se presento a la reserva",
+      reason: reservation.cancellationReason === "USER_DISABLED" ? "Reserva cancelada por baja del usuario" : "Usuario se presento a la reserva",
       idempotencyKey: reservation.refundIdempotencyKey
     });
   } catch (error) {
@@ -263,6 +270,39 @@ export async function retryPendingRefunds() {
       log.error("Reintegro pendiente sin procesar", { reservationId: reservation.id, error: (error as Error).message });
     });
   }
+}
+
+// W-20: Backoffice dio de baja a la persona (backoffice.user.disabled.v1). Sus reservas activas
+// se cancelan para liberar el cupo y, como no lo eligio ella, se le reintegra el costo: queda
+// refundStatus PENDING y el worker hace la reversa en CORE (con reintentos).
+// Corre en la misma transaccion del inbox. El evento va sin reason: con USER o NO_SHOW CORE
+// interpretaria otra cosa, y reason es opcional en el catalogo.
+export async function cancelReservationsOfDisabledUser(tx: Prisma.TransactionClient, userId: string) {
+  const active = await tx.reservation.findMany({ where: { userId, status: "RESERVED" }, include: { slot: true } });
+  const cancelledAt = new Date();
+
+  for (const reservation of active) {
+    const { count } = await tx.reservation.updateMany({
+      where: { id: reservation.id, status: "RESERVED" },
+      data: {
+        status: "CANCELLED",
+        cancellationReason: "USER_DISABLED",
+        cancelledAt,
+        ...(reservation.transactionId ? { refundStatus: "PENDING", refundIdempotencyKey: randomUUID() } : {})
+      }
+    });
+    if (count === 0) continue;
+
+    await enqueue(tx, DINING_EVENTS.reservationCancelled, `reservation/${reservation.id}`, {
+      reservationId: reservation.id,
+      userId: reservation.userId,
+      slotAt: slotInstant(reservation.slot.date, reservation.slot.startTime),
+      cancelledAt: cancelledAt.toISOString()
+    }, cancelledAt);
+  }
+
+  if (active.length) log.info("Reservas canceladas por baja del usuario", { userId, count: active.length });
+  return active.length;
 }
 
 // No se presento dentro de la tolerancia: se cancela, libera el cupo y NO se reintegra el costo.

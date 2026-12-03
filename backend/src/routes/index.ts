@@ -7,6 +7,7 @@ import * as messagingController from "../controllers/messaging.controller";
 import * as purchaseController from "../controllers/purchase.controller";
 import * as reservationController from "../controllers/reservation.controller";
 import * as slotController from "../controllers/slot.controller";
+import { config } from "../config";
 import { prisma } from "../lib/prisma";
 import { requireAuth, requireDiningAdmin, requireService } from "../middlewares/auth";
 import { asyncHandler } from "../utils/http";
@@ -66,12 +67,16 @@ export const internalRouter = Router();
 
 internalRouter.get("/webhooks/core-events", messagingController.webhookChallenge);
 internalRouter.post("/webhooks/core-events", messagingController.webhookReceive);
-internalRouter.get("/reservations", requireService, messagingController.userCalendar);
-internalRouter.get("/reservations/:id", requireService, messagingController.reservationById);
-internalRouter.get("/purchases/:id", requireService, messagingController.purchaseById);
-internalRouter.get("/reports/billing", requireService, messagingController.billing);
-internalRouter.get("/reports/billing/daily", requireService, messagingController.billingDaily);
-internalRouter.get("/reports/billing/transactions", requireService, messagingController.billingTransactions);
+// Cada grupo de rutas solo acepta los modulos que la usan (W-29). Listas en config.internalAccess.
+const calendarReaders = requireService(config.internalAccess.calendar);
+const billingReaders = requireService(config.internalAccess.billing);
+
+internalRouter.get("/reservations", calendarReaders, messagingController.userCalendar);
+internalRouter.get("/reservations/:id", calendarReaders, messagingController.reservationById);
+internalRouter.get("/purchases/:id", billingReaders, messagingController.purchaseById);
+internalRouter.get("/reports/billing", billingReaders, messagingController.billing);
+internalRouter.get("/reports/billing/daily", billingReaders, messagingController.billingDaily);
+internalRouter.get("/reports/billing/transactions", billingReaders, messagingController.billingTransactions);
 
 // ---------------------------------------------------------------------------
 // Health checks (contrato §6)

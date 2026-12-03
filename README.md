@@ -121,7 +121,10 @@ Backend (`backend/.env`):
 |---|---|---|
 | `INTEGRATION_MODE` | `core` | `core` o `demo` (los scripts de npm ya la setean) |
 | `PORT` | 4000 / 4001 | Puerto |
-| `CORE_URL` | `https://core-api-production-e458.up.railway.app` | CORE (tokens, wallet, eventos) |
+| `CORE_URL` | En Railway: `https://core-api-production-e458.up.railway.app`. Fuera de Railway, **obligatoria** en modo integrado | CORE (tokens, wallet, eventos). Así un arranque local sin `.env` no crea reservas ni débitos en el entorno compartido |
+| `PUBLIC_API_URL` | El origen de `PUBLIC_WEBHOOK_URL`, o `http://localhost:<PORT>` | URL pública que muestra el Swagger |
+| `INTERNAL_CALENDAR_SERVICES` | `student,teacher,analytics` | Módulos que pueden leer `/internal/v1/reservations*` (nombre del token de servicio) |
+| `INTERNAL_BILLING_SERVICES` | `analytics` | Módulos que pueden leer `/internal/v1/reports/billing*` y `/internal/v1/purchases/{id}` |
 | `CORE_CLIENT_ID` / `CORE_CLIENT_SECRET` | `dining-service` / vacío | Credenciales del token de servicio (las da CORE, nunca en Git) |
 | `CORE_JWT_ISSUER` / `CORE_JWT_AUDIENCE` | `CORE_URL` / `uadenet` | Validación local del JWT |
 | `STARTER_CATALOG` | `true` | Modo integrado: precarga un menú con fotos y turnos por sede de Backoffice para hoy y los próximos 3 días, solo donde el admin no cargó nada. `false` lo apaga |
@@ -132,7 +135,7 @@ Backend (`backend/.env`):
 | `CORE_WEBHOOK_SECRET` | vacío | Secreto HMAC extra (los de cada suscripción se guardan en la base) |
 | `EVENTS_TRANSPORT` | `webhook` | `webhook` o `amqp` |
 | `AMQP_URL` / `AMQP_QUEUE` | vacío / `dining.backoffice-sync.v1` | Consumo por RabbitMQ |
-| `BACKOFFICE_URL` | `https://backend-integracion-41b2dbda.up.railway.app` | Backoffice (se consulta directo, sin el gateway) |
+| `BACKOFFICE_URL` | En Railway: `https://backend-integracion-41b2dbda.up.railway.app`. Fuera de Railway, **obligatoria** en modo integrado | Backoffice (se consulta directo, sin el gateway) |
 | `BACKOFFICE_FRESH_CHECK_TIMEOUT_MS` | `3000` | Cuánto se espera la relectura de la sede antes de reservar, comprar o crear turnos; pasado ese tiempo se usa la copia local |
 | `BACKOFFICE_USER_PATH`, `BACKOFFICE_SITES_PATH`, `BACKOFFICE_LOCATIONS_PATH`, `BACKOFFICE_RATES_PATH` | `/internal/v1/...` | Rutas internas de Backoffice |
 | `DINING_PURCHASE_CONCEPT` | `DINING_PURCHASE` | `concept` de las compras |
@@ -142,7 +145,7 @@ Frontend (se leen al compilar):
 
 | Variable | Default |
 |---|---|
-| `VITE_CORE_GATEWAY_URL` | `https://core-api-production-e458.up.railway.app` |
+| `VITE_CORE_GATEWAY_URL` | En el build publicado: `https://core-api-production-e458.up.railway.app`. En `npm run dev`: `http://localhost:4000` (indicarla en `frontend/.env` para usar otro gateway) |
 | `VITE_DEMO_API_URL` | `http://localhost:4001` |
 
 ## Despliegue en Railway

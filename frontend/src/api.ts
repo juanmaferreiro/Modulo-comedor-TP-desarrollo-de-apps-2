@@ -11,7 +11,10 @@ export const ACCESS: Record<AccessMode, { label: string; description: string; ba
   core: {
     label: "UADEnet integrado",
     description: "Ingresá con tu cuenta institucional. Login, saldo, sedes y tarifas vienen de CORE y Backoffice.",
-    baseUrl: import.meta.env.VITE_CORE_GATEWAY_URL ?? "https://core-api-production-e458.up.railway.app"
+    // W-36: el gateway de produccion (compartido por todos) solo es el default del build publicado.
+    // En `npm run dev` hay que indicarlo con VITE_CORE_GATEWAY_URL en frontend/.env.
+    baseUrl: import.meta.env.VITE_CORE_GATEWAY_URL
+      ?? (import.meta.env.PROD ? "https://core-api-production-e458.up.railway.app" : "http://localhost:4000")
   },
   demo: {
     label: "Demo",

@@ -9,7 +9,9 @@ import { getActiveSite } from "./site.service";
 type Slot = Awaited<ReturnType<typeof prisma.diningSlot.findFirstOrThrow>>;
 
 // Estados que ocupan un lugar: la reserva confirmada y la que esta esperando el cobro.
-export const SEAT_HOLDING_STATUSES = ["PENDING_PAYMENT", "RESERVED"];
+// Reservas que ocupan un lugar del turno. ATTENDED tambien: la persona ya esta sentada, y si no
+// se contara, su lugar volveria a aparecer libre durante la tolerancia de ingreso (sobreventa).
+export const SEAT_HOLDING_STATUSES = ["PENDING_PAYMENT", "RESERVED", "ATTENDED"];
 
 export function serializeSlot(slot: Slot) {
   return {

@@ -4,6 +4,7 @@ import { prisma } from "../lib/prisma";
 import { EventEnvelopeInput } from "../schemas";
 import { log } from "../utils/context";
 import { refreshProfile } from "./profile.service";
+import { cancelReservationsOfDisabledUser } from "./reservation.service";
 import { refreshRate, saveRate } from "./rate.service";
 import { refreshSites } from "./site.service";
 
@@ -43,13 +44,16 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
       // comedor ya conocido. El nombre de la sede no viene: las sedes se releen por REST.
       // El status es del espacio (el comedor), no de la sede: va a diningStatus, y un comedor que no
       // esta ACTIVE (ej. MAINTENANCE) no se puede reservar (I-28).
+      // Un comedor que no esta ACTIVE (Backoffice publica MAINTENANCE como INACTIVE) solo cambia
+      // el estado: su capacidad no se toma (W-17).
       if (data.type !== undefined && data.type !== DINING_LOCATION_TYPE) return "IGNORED";
 
+      const active = !data.status || data.status === "ACTIVE";
       await tx.siteProjection.updateMany({
         where: data.type === DINING_LOCATION_TYPE ? { id: String(data.siteId) } : { diningLocationId: String(data.locationId) },
         data: {
           diningLocationId: String(data.locationId),
-          capacity: data.capacity ?? null,
+          ...(active ? { capacity: data.capacity ?? null } : {}),
           ...(data.status ? { diningStatus: String(data.status) } : {})
         }
       });
@@ -64,6 +68,8 @@ async function applyEffect(tx: Tx, event: EventEnvelopeInput): Promise<"PROCESSE
 
     case "backoffice.user.disabled.v1":
       await tx.userProfileProjection.updateMany({ where: { id: String(data.userId) }, data: { status: "DISABLED" } });
+      // W-20: sus reservas activas se cancelan (libera el cupo) y se reintegran.
+      await cancelReservationsOfDisabledUser(tx, String(data.userId));
       return "PROCESSED";
 
     default:
