@@ -5,13 +5,34 @@ import { toAmount } from "../../utils/money";
 import { WalletGateway } from "../types";
 import { CoreUnavailableError, coreRequest, problemCode } from "./coreHttp";
 
+// Un cobro que ya no esta vigente: CORE lo revirtio (la plata se devolvio) o lo rechazo.
+// by-reference devuelve siempre el debito original, con status REVERSED si se revirtio (I-31).
+const NOT_CHARGED_STATUSES = new Set(["REVERSED", "REJECTED"]);
+// Tipos de movimiento que no son un cobro. Se compara solo contra estos porque en un 409
+// (problem+json) `type` es la URL del error y `status` el codigo HTTP.
+const NOT_A_CHARGE_TYPES = new Set(["CREDIT", "REVERSAL"]);
+
+function isActiveCharge(body: any) {
+  if (!body?.transactionId) return false;
+  if (NOT_A_CHARGE_TYPES.has(String(body.type))) return false;
+  return !NOT_CHARGED_STATUSES.has(String(body.status ?? "POSTED"));
+}
+
 // Despues de un timeout no se reintenta a ciegas: se consulta si el cobro existe (contrato §7.6).
+// Solo se adopta un debito vigente: uno REVERSED ya fue reembolsado y no cuenta como pago.
 async function findByReference(externalReference: string) {
   try {
     const response = await coreRequest("GET", "/internal/v1/wallet-transactions/by-reference", {
       query: { sourceModule: config.sourceModule, externalReference }
     });
-    return response.ok ? { transactionId: String(response.body.transactionId), balanceAfter: response.body.balanceAfter } : null;
+    if (!response.ok) return null;
+
+    if (!isActiveCharge(response.body)) {
+      log.error("by-reference devolvio un cobro no vigente: no se adopta", { externalReference, status: response.body?.status, type: response.body?.type });
+      return null;
+    }
+
+    return { transactionId: String(response.body.transactionId), balanceAfter: response.body.balanceAfter };
   } catch {
     return null;
   }
@@ -48,8 +69,8 @@ export const coreWallet: WalletGateway = {
 
     const code = problemCode(response);
 
-    // El hecho ya estaba cobrado: se adopta la transaccion existente.
-    if (code === "DUPLICATE_REFERENCE" && response.body.transactionId) {
+    // El hecho ya estaba cobrado: se adopta la transaccion existente, si sigue vigente.
+    if (code === "DUPLICATE_REFERENCE" && isActiveCharge(response.body)) {
       return { transactionId: String(response.body.transactionId) };
     }
 
