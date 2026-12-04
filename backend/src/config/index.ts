@@ -115,6 +115,9 @@ export const config = {
     locationsPath: process.env.BACKOFFICE_LOCATIONS_PATH ?? "/internal/v1/locations",
     ratesPath: process.env.BACKOFFICE_RATES_PATH ?? "/internal/v1/rates",
     cacheTtlMs: Number(process.env.BACKOFFICE_CACHE_TTL_MS ?? 5 * 60 * 1000),
+    // La tarifa se relee mas seguido que el resto: es lo que se cobra, y si backoffice.rate.changed.v1
+    // no llega, este es el maximo que tarda en verse un cambio de precio.
+    rateTtlMs: Number(process.env.BACKOFFICE_RATE_TTL_MS ?? 60 * 1000),
     // Antes de cobrar o crear turnos se relee la sede; si Backoffice tarda mas que esto,
     // se sigue con la copia local para no frenar el comedor.
     freshCheckTimeoutMs: Number(process.env.BACKOFFICE_FRESH_CHECK_TIMEOUT_MS ?? 3000)
@@ -126,7 +129,8 @@ export const config = {
     // CORE devuelve un secreto por suscripcion y se guarda en WebhookSubscription.
     // Este solo hace falta para suscripciones dadas de alta a mano.
     webhookSecret: process.env.CORE_WEBHOOK_SECRET ?? "",
-    publicWebhookUrl: process.env.PUBLIC_WEBHOOK_URL ?? "",
+    // trim: un Enter de mas en la variable de Railway quedo guardado en CORE como parte de la URL.
+    publicWebhookUrl: (process.env.PUBLIC_WEBHOOK_URL ?? "").trim(),
     amqpUrl: withFrameMax(process.env.AMQP_URL ?? ""),
     amqpQueue: process.env.AMQP_QUEUE ?? "dining.backoffice-sync.v1",
     outboxIntervalMs: Number(process.env.OUTBOX_INTERVAL_MS ?? 5000)

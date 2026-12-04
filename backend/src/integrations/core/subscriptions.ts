@@ -25,12 +25,26 @@ async function subscribe(eventType: string, callbackUrl: string) {
   return response;
 }
 
-// Ya existia en CORE pero no tenemos el secreto (base nueva): se da de baja y se vuelve a crear.
-async function recreate(eventType: string, callbackUrl: string) {
+// Suscripciones activas en CORE de este eventType hacia nuestro callback. Se compara sin espacios
+// ni saltos de linea: las primeras quedaron guardadas como ".../core-events\n" porque la variable
+// PUBLIC_WEBHOOK_URL de Railway tenia un Enter de mas.
+async function existingSubscriptions(eventType: string, callbackUrl: string) {
   const list = await coreRequest("GET", "/internal/v1/subscriptions");
   const rows: any[] = Array.isArray(list.body) ? list.body : list.body?.items ?? [];
-  const existing = rows.find((row) => row.eventType === eventType && row.callbackUrl === callbackUrl);
-  if (existing) await coreRequest("DELETE", `/internal/v1/subscriptions/${existing.id}`);
+  return rows.filter((row) =>
+    row.eventType === eventType &&
+    String(row.callbackUrl ?? "").trim() === callbackUrl &&
+    String(row.status ?? "ACTIVE") === "ACTIVE");
+}
+
+// Da de baja las suscripciones que haya en CORE para este evento (por ejemplo, con la URL vieja o
+// cuyo secreto no tenemos) y crea una nueva con la URL limpia. CORE devuelve el secreto solo al crear.
+async function resubscribe(eventType: string, callbackUrl: string) {
+  const previous = await existingSubscriptions(eventType, callbackUrl);
+  for (const row of previous) {
+    await coreRequest("DELETE", `/internal/v1/subscriptions/${row.id}`);
+  }
+  if (previous.length) log.info("Suscripciones anteriores dadas de baja", { eventType, ids: previous.map((row) => row.id) });
   return subscribe(eventType, callbackUrl);
 }
 
@@ -49,11 +63,11 @@ export async function registerWebhookSubscriptions() {
 
   for (const eventType of CONSUMED_EVENTS) {
     try {
+      // Ya registrada con esta URL exacta y con su secreto guardado: no se toca.
       const stored = await prisma.webhookSubscription.findUnique({ where: { eventType } });
       if (stored?.callbackUrl === callbackUrl) continue;
 
-      let response = await subscribe(eventType, callbackUrl);
-      if (response.status === 409) response = await recreate(eventType, callbackUrl);
+      const response = await resubscribe(eventType, callbackUrl);
       const fields = { eventType, status: response.status, code: response.body?.code, detail: response.body?.detail };
       if (response.status === 201) log.info("Suscripcion a evento", fields);
       else log.error("Suscripcion a evento rechazada (se reintenta en 5 minutos)", fields);

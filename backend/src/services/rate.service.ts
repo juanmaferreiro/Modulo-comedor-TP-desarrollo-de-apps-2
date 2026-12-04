@@ -13,7 +13,7 @@ import { throttled } from "./sync";
 
 const GLOBAL = "";
 
-const rateSync = throttled("tarifa", config.backoffice.cacheTtlMs, async () => {
+const rateSync = throttled("tarifa", config.backoffice.rateTtlMs, async () => {
   const rates = await integrations.backoffice.fetchDiningRates();
   for (const rate of rates ?? []) {
     await saveRate({ siteId: rate.siteId, amount: rate.amount, currency: rate.currency, effectiveFrom: rate.effectiveFrom });

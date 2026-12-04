@@ -111,7 +111,12 @@ export async function handleEvent(event: EventEnvelopeInput): Promise<InboxResul
     throw error;
   }
 
-  if (result === "PROCESSED") await rereadFromOwner(event);
+  // Un cambio de tarifa siempre se relee por REST, aunque no se haya reconocido su rateType:
+  // si Backoffice lo publica con otro nombre, igual se toma el precio nuevo al instante.
+  if (result === "IGNORED" && event.eventType === "backoffice.rate.changed.v1") {
+    log.info("Cambio de tarifa con otro rateType: se relee la tarifa", { eventId: event.eventId, rateType: (event.data as Record<string, unknown>).rateType });
+  }
+  if (result === "PROCESSED" || event.eventType === "backoffice.rate.changed.v1") await rereadFromOwner(event);
   return result;
 }
 
